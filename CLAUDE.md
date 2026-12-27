@@ -525,7 +525,7 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   that.
 - **Decided by the owner, 27 Dec 2026, for week 9:** week 8 is deployed only
   after a stop of the app no longer counts as time passing in a sandbox
-  (spec 012); then the rulebook (spec 013): the owner's own rules for waves,
+  (spec 012, done); then the rulebook (spec 013): the owner's own rules for waves,
   waits, quiet hours, the rate card and a daily limit on offers, with an API
   and no screen. This session runs the recordings, one a day, one live call
   first. A family approving a replacement gets its own spec later. This
@@ -538,8 +538,31 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   made that day: the 300 plain and 300 care timelines are the same event for
   event as before, quiet and beside a `VACUUM` loop; 43 deliberate breaks,
   40 noticed, and the three that were not were one test (above). Section 7
-  of the spec has what changed while building. Next: spec 013, the
-  rulebook, written for the owner's approval before any code.
+  of the spec has what changed while building;
+  `docs/learn/week-9-debrief.md` has the rest.
+- **Weeks 8 and 9's first part went live on 27 Dec 2026** (`deploy.sh`,
+  after CI was green on `794fc14`, with no sandbox alive). Migrations 0011
+  to 0013 ran on the live database for the first time. **The redesign went
+  live in the same deploy:** the other session had pushed it to `main`
+  (`d7a38d6`), and a deploy takes the newest image. Checked that day: the
+  landing chat fills a shift; a sandbox's visits get their reports and
+  notes; after a stop of 13 seconds the sandbox has its `sandbox.resumed`
+  step and its next morning's eight visits were all confirmed and checked
+  in. The live site reads by keywords: no key or model line is on the
+  machine.
+- **`docker compose restart app` is under three seconds, so it is not a
+  stop** and holds no clock. To see a stop on the machine, `docker compose
+  stop app`, wait ten seconds, `docker compose start app`.
+- **CI's backend job takes about an hour** (58 minutes on 27 Dec 2026; the
+  same tests take 28 on the laptop). Push, then do an hour of something
+  else: the image is published only after it.
+- **To count on the live machine,** send a small script to
+  `docker compose exec -T app python -` over SSH and print numbers only.
+  The app's role cannot read `alembic_version`; ask
+  `to_regclass('public.<table>')` for whether a migration has run.
+- **Spec 013, the rulebook, is written and not approved**
+  (`docs/specs/013-the-rulebook.md`, 27 Dec 2026, not committed). Five
+  choices are the owner's. No code before the approval.
 - **An app on a database without migration 0013 takes no job.** Its
   worker logs "could not start after a silence" and tries again until the
   table is there. `./scripts/dev-db.sh start` migrates every time, and the

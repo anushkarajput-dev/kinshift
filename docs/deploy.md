@@ -89,7 +89,10 @@ undone, and the data goes with it.
   and reset on every deploy.
 - The free hours end 12 months after the subscription started. After that the
   machine and the database are charged at full price unless they are deleted.
-- One machine: a deploy or a restart is a few seconds of downtime.
+- One machine: a deploy or a restart is a few seconds of downtime. A
+  sandbox's clock waits meanwhile: a worker that starts and finds nothing ran
+  for more than five seconds holds each sandbox's clock back by that long
+  (spec 012). A real agency's clock is the wall clock and cannot wait.
 - The machine is not patched automatically beyond Ubuntu's own unattended
   security updates.
 - If the worker stops looking for work, health answers 503 and a job on the

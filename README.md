@@ -7,7 +7,7 @@ Hindi, Hinglish and English.
 **Try it: https://kinshift.indiasouthcentral.cloudapp.azure.com** Press **Cancel the next shift** and answer
 the offer as the caregiver who is asked to step in.
 
-**Status: week 8 of 12.** The first agent, the shift monitor, is complete. The
+**Status: week 9 of 12.** The first agent, the shift monitor, is complete. The
 second, the front desk, works with keyword reading and fixed sentences, and
 the code for a language model to read messages and word its replies is built.
 On 23 Dec 2026 a model read and worded the two scored sets on the laptop, and
@@ -359,8 +359,8 @@ wrote: the browser checks with a live model, and the caregivers' 42 sample
 replies, are still to do. No model has marked an applicant's answers or read
 an applicant's facts yet, and nobody but the set's writers has marked the
 practice interviews: both are waiting, and the results file says so. The live site uses keyword matching and says so.
-The console, the front desk and the recruiter went live on 25 Dec 2026; the
-recruiter has no screen yet, only its API. The care coordinator is not
-deployed. How it is hosted is in
+The console, the front desk and the recruiter went live on 25 Dec 2026, and
+the care coordinator on 27 Dec 2026; the recruiter and the care coordinator
+have no screen yet, only an API. How it is hosted is in
 [docs/deploy.md](docs/deploy.md). Limits on visitors are kept in memory, so
 they hold only while the app runs as one process.

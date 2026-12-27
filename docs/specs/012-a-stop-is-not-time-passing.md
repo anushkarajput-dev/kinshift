@@ -1,8 +1,8 @@
 # 012: A stop is not time passing
 
 Status: **approved by the owner on 27 Dec 2026, as written, with the five
-choices marked (yours) in section 6 as recommended. Built the same day.
-Section 7 has what changed while building.**
+choices marked (yours) in section 6 as recommended. Built and deployed the
+same day. Section 7 has what changed while building.**
 
 A sandbox's clock runs sixty times faster than a real one, and it is worked
 out from the wall clock. So it keeps running while the app is stopped. Ninety
@@ -342,3 +342,5 @@ Decided here, and why:
 | Check 351 | 43 breaks made in copies of the source, 40 noticed. The three that were not were one mistake: check 334's agencies (a real clock, a real clock with a scale, a clock set by hand) were a moment old, so the rule "never back past its own start" left them alone whatever the code did. The test now gives them an hour of history, and all three breaks are noticed. |
 | Check 352 | The first whole run found one test, not code: the test for migration 0012 migrated to "the newest" and listed the tables it expected. It now stops at 0012, and 0013 has a test of its own (every row as it was, one mark, no fence on the table, the app's role can lock and write it, and it comes off cleanly). |
 | 3.1 | The baseline run before the breaks found one thing in the code: keeping the later of two times for the mark meant a mark in the future stayed there (row above). |
+| Check 353 | Made on 27 Dec 2026 after the deploy (CI green on `794fc14`, no sandbox alive on the machine, migrations 0011 to 0013 run for the first time). Health answered, the landing chat filled a shift in a browser, and in a sandbox made through the API eight visits ended, each with its report, its three answers and its note. |
+| Check 354 | **A restart is not ten seconds.** `docker compose restart app` had the app back in under three, which is under the five that make a stop, so no clock was held and no step written. That is the design working, and it is not this check. The app was then stopped for ten seconds and started: "nothing ran for 13 seconds: 2 fast clocks held", one `sandbox.resumed` step on my sandbox (held 12.837 seconds, at 6:09 am its time, between the reminders and the confirmation deadline), and afterwards all eight of the morning's visits confirmed and checked in, none opened, no job failed. So the live site was down twice, about three seconds and about thirteen, where the check as written meant once. |
