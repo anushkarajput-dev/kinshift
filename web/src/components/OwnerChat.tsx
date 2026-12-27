@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { ApiError, api, type ChatState, type Message, type Person } from "@/lib/api";
 import { stop } from "@/lib/cases";
 import { useNewestInView } from "@/lib/useNewestInView";
@@ -20,13 +20,15 @@ type Props = {
   onChanged: () => void;
   /** The message box, so "Write to ..." on a case can put the cursor in it. */
   composer: RefObject<HTMLInputElement | null>;
+  /** More to do with this chat, beside taking it over. */
+  children?: ReactNode;
 };
 
 /** Anyone's chat, read as the owner. While Kinshift is answering, the owner
  *  can only read and take over. Once they hold it, they write and Kinshift
  *  stays out until the chat is handed back. Which of the two is possible comes
  *  from the API (`can_take_over`, `can_write`). */
-export function OwnerChat({ people, personId, onPick, signal, onChanged, composer }: Props) {
+export function OwnerChat({ people, personId, onPick, signal, onChanged, composer, children }: Props) {
   const [state, setState] = useState<ChatState | null>(null);
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState("");
@@ -140,6 +142,7 @@ export function OwnerChat({ people, personId, onPick, signal, onChanged, compose
                 Hand back to Kinshift
               </Button>
             ) : null}
+            {children}
           </div>
           {problem ? (
             <p role="alert" className="text-danger">

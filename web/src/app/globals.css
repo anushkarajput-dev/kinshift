@@ -177,6 +177,10 @@ h4 {
 
 /* The name at the top of a chat is a native select laid over the words, so
    the ring goes round what the visitor sees. */
+.field input:focus-visible {
+  outline: none;
+}
+
 .picker:has(select:focus-visible),
 .field:has(input:focus-visible) {
   outline: 2px solid var(--accent-text);

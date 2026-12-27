@@ -22,7 +22,7 @@ import { Timeline } from "./Timeline";
 
 const SCREENS: { on: Screen; name: string; what: string }[] = [
   { on: "sandbox", name: "Sandbox", what: "What just happened to each shift, and why." },
-  { on: "console", name: "Owner’s console", what: "What is waiting for the owner, settled in one press." },
+  { on: "console", name: "Console", what: "What is waiting for the owner, settled in one press." },
   { on: "enquiries", name: "Enquiries", what: "Where each new family stands, and what the front desk has learned." },
 ];
 
@@ -132,7 +132,7 @@ function ConsolePicture() {
       on="console"
       me={shown.ME}
       now={shown.NOW}
-      name="Owner’s console"
+      name="Console"
       waiting={
         <>
           <CaseList {...list} title="Waiting for you" size="large" cases={shown.WAITING} selected={shown.CASE.id} />

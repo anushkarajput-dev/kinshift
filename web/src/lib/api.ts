@@ -53,7 +53,8 @@ export type Case = {
   person: { id: string; name: string; role: string } | null;
   /** What the person wrote that brought the case here. */
   words: string[];
-  notes: { reason?: string; messages: string[] }[];
+  /** `by` is the id of the person who wrote it. */
+  notes: { reason?: string; by?: string | null; messages: string[] }[];
   chat: { person_id: string; name: string; held: boolean; can_take_over: boolean; can_write: boolean } | null;
   actions: string[];
 };
@@ -92,12 +93,94 @@ export type Enquiry = {
   actions: string[];
 };
 export type EnquiryInFull = Enquiry & { trail: TimelineEvent[] };
+/** Where in a message an applicant's own words are. The positions count
+ *  characters as Python does (see `cut` in applications.ts). */
+export type Quote = { text: string; message_id: number; start: number; end: number };
+export type ApplicationFact = {
+  question: string;
+  label: string;
+  state: string; // answered, not_answered, asked or waiting
+  said: string | null;
+};
+/** Someone who wants to work as a caregiver, and their interview (specs 008
+ *  and 009). Every label and every action is the API's. */
+export type Application = {
+  id: string;
+  person: { id: string; name: string };
+  stage: string; // interviewing, ready, shortlisted or closed
+  stage_label: string;
+  asked: string | null;
+  facts: ApplicationFact[];
+  answered: number;
+  of: number;
+  opened_at: string;
+  finished_at: string | null;
+  decided_at: string | null;
+  chat: { person_id: string; name: string; held: boolean; can_take_over: boolean; can_write: boolean };
+  /** Whether the two situations were held against the checklist, and by what. */
+  checked: { state: string; label: string; by: string | null; caution: string | null };
+  actions: string[];
+};
+export type ChecklistItem = { item: string; says: string; mark: string | null; mark_label: string | null; quote: Quote | null };
+export type ApplicationQuestion = ApplicationFact & {
+  asked: string;
+  times_asked: number;
+  /** The exact messages behind the answer. */
+  messages: { id: number; body: string; at: string }[];
+  checklist: ChecklistItem[];
+  /** "2 of 4 found". No screen shows it: it is the nearest thing to a score. */
+  found: string | null;
+};
+export type ApplicationInFull = Application & { questions: ApplicationQuestion[] };
+
+/** What a caregiver was asked after a visit (spec 010). */
+export type Report = {
+  id: string;
+  state: string; // open, finished or problem
+  answered: number;
+  shift: { id: string; client: string; area: string; starts_at: string; ends_at: string; status: string };
+  caregiver: { id: string; name: string };
+  case_id: string | null;
+};
+export type ReportQuestion = {
+  key: string;
+  question: string;
+  answer: string | null; // yes, no, written or not_answered
+  /** How many times it was asked. */
+  asked: number;
+  said: string[];
+};
+export type CareCase = Case & { family_line: { due_at: string | null; told_at: string | null } | null };
+export type ReportInFull = Report & {
+  questions: ReportQuestion[];
+  case: CareCase | null;
+  /** The note to the family: null until it is decided or held. */
+  note: { state: string; why: string | null; at: string | null; family: { id: string; name: string } | null; said: string | null } | null;
+};
+/** One client's family and one week (spec 011). `how` is in words. */
+export type Weekly = {
+  id: string;
+  state: string;
+  how: string;
+  asked_twice: boolean;
+  client: { id: string; name: string };
+  family: { id: string; name: string } | null;
+  said: string[];
+  case_id: string | null;
+};
 /** The agency's facts, already in words: the page formats none of them. */
 export type DeskFacts = { rate_card: string[]; office_hours: string; areas: string[] };
 /** Who reads a typed message and who words a reply. Two words each, and
  *  nothing about which company or which model. */
 export type Reading = { reader: "model" | "keywords"; writer: "model" | "fixed" };
-export type Me = { agency: string; clock_scale: number; now: string } & Reading;
+export type Me = {
+  agency: string;
+  clock_scale: number;
+  now: string;
+  /** What a visitor is told before writing as an applicant: that the answers
+   *  are compared with a checklist, and by what (spec 009, rule 51). */
+  applicant_notice?: string;
+} & Reading;
 
 /** A refusal from the API, in words meant for the visitor. */
 export class ApiError extends Error {
@@ -140,7 +223,7 @@ export const api = {
   /** Open to anyone: the landing page asks before a sandbox exists. */
   reading: () => call<Reading>("/api/reading"),
   shifts: () => call<Shift[]>("/api/shifts"),
-  people: (role: "caregiver" | "family" | "enquirer") => call<Person[]>(`/api/people?role=${role}`),
+  people: (role: "caregiver" | "family" | "enquirer" | "applicant") => call<Person[]>(`/api/people?role=${role}`),
   messages: (personId: string) => call<Message[]>(`/api/chat/messages?person_id=${personId}`),
   say: (personId: string, text: string) =>
     post<{ message_id: number | null }>("/api/chat/messages", {
@@ -168,6 +251,18 @@ export const api = {
   oneEnquiry: (enquiryId: string) => call<EnquiryInFull>(`/api/enquiries/${enquiryId}`),
   closeEnquiry: (enquiryId: string, outcome: string) => post<Enquiry>(`/api/enquiries/${enquiryId}/${outcome}`),
   demoEnquiry: () => post<{ person_id: string; name: string }>("/api/demo/enquiry"),
+  // The recruiter (specs 008 and 009).
+  newApplicant: () => post<{ id: string; name: string }>("/api/recruiter/applicants"),
+  applications: () => call<Application[]>("/api/applications"),
+  oneApplication: (applicationId: string) => call<ApplicationInFull>(`/api/applications/${applicationId}`),
+  decide: (applicationId: string, action: string) =>
+    post<Application>(`/api/applications/${applicationId}/${action.replaceAll("_", "-")}`),
+  // The care coordinator (specs 010 and 011).
+  reports: () => call<Report[]>("/api/reports"),
+  oneReport: (reportId: string) => call<ReportInFull>(`/api/reports/${reportId}`),
+  weeklyQuestions: () => call<Weekly[]>("/api/weekly-questions"),
+  demoCareProblem: () => post<{ shift_id: string; caregiver: string }>("/api/demo/care-problem"),
+  demoWeeklyQuestion: () => post<Weekly>("/api/demo/weekly-question"),
   /** `clientMessageId` is made up once per message, so a retry is saved once. */
   write: (personId: string, text: string, clientMessageId: string) =>
     post<{ duplicate: boolean }>(`/api/chats/${personId}/messages`, { text, client_message_id: clientMessageId }),

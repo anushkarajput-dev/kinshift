@@ -7,27 +7,25 @@ import { Screens } from "./AppBar";
 
 const tag = (markup: string, pattern: RegExp) => pattern.exec(markup)?.[0] ?? "";
 
-test.each([
-  ["console", ["/sandbox", "/enquiries"]],
-  ["sandbox", ["/console", "/enquiries"]],
-  ["enquiries", ["/sandbox", "/console"]],
-] as const)("on the %s screen, that screen is the one marked", (on, others) => {
+const ALL = ["sandbox", "console", "enquiries", "applicants", "care"] as const;
+
+test.each(ALL)("on the %s screen, that screen is the one marked", (on) => {
   const markup = renderToStaticMarkup(<Screens on={on} />);
   const here = tag(markup, /<span[^>]*aria-current="page"[^>]*>.*?bg-thumb/);
   expect(here).toContain("font-semibold");
   expect(markup.split("bg-thumb")).toHaveLength(2); // one raised tab
   expect(markup.split('aria-current="page"')).toHaveLength(2); // exactly one "you are here"
-  for (const other of others) {
-    const link = tag(markup, new RegExp(`<a[^>]*href="${other}"[^>]*>`));
+  for (const other of ALL.filter((one) => one !== on)) {
+    const link = tag(markup, new RegExp(`<a[^>]*href="/${other}"[^>]*>`));
     expect(link).not.toBe("");
     expect(link.split(/[\s"]/)).not.toContain("underline");
     expect(link).toContain("text-muted");
   }
 });
 
-test("the three screens are named in one order everywhere", () => {
-  const names = (on: "sandbox" | "console" | "enquiries") =>
+test("the five screens are named in one order everywhere", () => {
+  const names = (on: (typeof ALL)[number]) =>
     renderToStaticMarkup(<Screens on={on} />).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
-  expect(names("sandbox")).toEqual(["Sandbox", "Owner’s console", "Enquiries"]);
-  expect(names("enquiries")).toEqual(names("sandbox"));
+  expect(names("sandbox")).toEqual(["Sandbox", "Console", "Enquiries", "Applicants", "Care"]);
+  for (const on of ALL) expect(names(on)).toEqual(names("sandbox"));
 });

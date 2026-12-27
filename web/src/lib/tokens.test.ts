@@ -110,6 +110,12 @@ const PAIRS: [text: string, background: string][] = [
   ["deep-muted", "deep"],
 ];
 
+// Seen in a screenshot: the message field had a ring round the pill and a
+// second, square one inside it.
+test("a field with its own ring has one ring, not two", () => {
+  expect(readFileSync(TOKEN_FILE, "utf8")).toMatch(/\.field input:focus-visible \{\s*outline: none/);
+});
+
 // Seen in a screenshot: a list with data-live="" typed in lit every row on
 // opening the page. Whether its first load is over is useSettled's to say.
 describe("rows that were already there do not animate in", () => {

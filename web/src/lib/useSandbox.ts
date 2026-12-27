@@ -10,6 +10,7 @@ export function grouped(people: Person[] | null) {
     ["Caregivers", of("caregiver")],
     ["Families", of("family")],
     ["New families", of("enquirer")],
+    ["Applicants", of("applicant")],
   ] as const;
 }
 
@@ -32,11 +33,11 @@ export function useSandbox() {
     known = live ? { me, people } : { me: null, people: null };
   }, [live, me, people]);
 
-  // Caregivers and families are there from the start. New families arrive
-  // while the page is open, so a screen calls this again when one may have.
+  // Caregivers and families are there from the start. New families and
+  // applicants arrive while the page is open, so a screen calls this again when one may have.
   const reloadPeople = () =>
-    Promise.all([api.people("caregiver"), api.people("family"), api.people("enquirer")])
-      .then(([caregivers, families, enquirers]) => setPeople([...caregivers, ...families, ...enquirers]))
+    Promise.all([api.people("caregiver"), api.people("family"), api.people("enquirer"), api.people("applicant")])
+      .then((groups) => setPeople(groups.flat()))
       .catch(() => {});
 
   const enter = (found: Me) => {

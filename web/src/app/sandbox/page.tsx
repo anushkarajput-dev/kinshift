@@ -21,6 +21,7 @@ export default function Sandbox() {
   const [boardProblem, setBoardProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"cancel" | "noShow" | null>(null);
   const [demoProblem, setDemoProblem] = useState<string | null>(null);
+  const [writeAs, setWriteAs] = useState("");
   const { events, expired } = useTimeline(live);
   const now = useAgencyClock(me);
 
@@ -79,7 +80,17 @@ export default function Sandbox() {
         </StoryView>
       }
       steps={<Timeline events={named(events, people)} className="order-3 px-4 pt-8 sm:px-6 lg:px-0" />}
-      chat={<Chat people={people} signal={chatSignal} onAdded={reloadPeople} reader={me?.reader} />}
+      chat={
+        <Chat
+          people={people}
+          personId={writeAs}
+          onPick={setWriteAs}
+          signal={chatSignal}
+          onAdded={reloadPeople}
+          notice={me?.applicant_notice}
+          reader={me?.reader}
+        />
+      }
       board={
         <>
           <Board shifts={shifts} problem={boardProblem} showing={story?.shift.id ?? null} className="lg:flex-1" />

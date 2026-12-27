@@ -94,7 +94,7 @@ for (const view of views) {
     await page.waitForTimeout(600);
     await page.locator("#how").screenshot({ path: `../.review/landing-how-${view.name}.png` });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    for (const name of ["Sandbox", "Owner’s console", "Enquiries"]) {
+    for (const name of ["Sandbox", "Console", "Enquiries"]) {
       await page.locator("section li").getByRole("link", { name }).focus();
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForTimeout(700);

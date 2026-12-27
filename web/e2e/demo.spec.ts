@@ -102,13 +102,13 @@ test("the tablet shows the screen that is pointed at, and opens it", async ({ pa
   await page.mouse.move(at.x + 20, at.y + 20, { steps: 5 }); // a real mouse never arrives in one jump
   await page.mouse.move(at.x + 40, at.y + 24, { steps: 5 });
   await expect(tab).toHaveText("Enquiries");
-  await band.locator("li").getByRole("link", { name: "Owner’s console" }).focus();
-  await expect(tab).toHaveText("Owner’s console");
+  await band.locator("li").getByRole("link", { name: "Console" }).focus();
+  await expect(tab).toHaveText("Console");
   // The page moves under a mouse left resting on a name. Only a mouse that
   // moves is pointing at something.
   await page.mouse.wheel(0, -60);
   await page.waitForTimeout(500);
-  await expect(tab).toHaveText("Owner’s console");
+  await expect(tab).toHaveText("Console");
   await band.locator(".tablet > a").click();
   await expect(page).toHaveURL(/\/console$/);
 });
@@ -167,7 +167,7 @@ test("going from screen to screen keeps the sandbox on the page", async ({ page 
       .observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   const screens = page.getByRole("navigation", { name: "Screens" });
-  for (const [link, here] of [["Owner’s console", "Waiting for you"], ["Enquiries", "Open"], ["Sandbox", "Shifts"]]) {
+  for (const [link, here] of [["Console", "Waiting for you"], ["Enquiries", "Open"], ["Sandbox", "Shifts"]]) {
     await screens.getByRole("link", { name: link }).click();
     await expect(page.getByRole("heading", { name: here, exact: true, level: 2 })).toBeVisible();
     await expect(screens.locator('[aria-current="page"]')).toHaveText(link);

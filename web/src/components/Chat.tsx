@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { ApiError, api, type DeskFacts, type Message, type Person, type Reading } from "@/lib/api";
 import { useNewestInView } from "@/lib/useNewestInView";
 import { useReloadOn } from "@/lib/useTimeline";
@@ -11,18 +11,28 @@ import { Thread } from "./Thread";
 
 type Props = {
   people: Person[] | null;
+  /** Who the visitor writes as; "" for the first person of the list. */
+  personId: string;
+  onPick: (personId: string) => void;
   signal: number;
-  /** Loads the people again, after a new family was added. */
-  onAdded: () => Promise<unknown>;
+  /** Loads the people again, after a new family was added. Without it this
+   *  chat adds no families. */
+  onAdded?: () => Promise<unknown>;
+  /** What a visitor is told before writing as an applicant, in the API's
+   *  words: what their answers are compared with, and by what. */
+  notice?: string;
   /** Who reads what is typed here, as the server reports it. */
   reader: Reading["reader"] | undefined;
+  /** The message field, so the page can put the cursor in it. */
+  field?: RefObject<HTMLInputElement | null>;
+  /** More to do at the top of the chat. */
+  children?: ReactNode;
 };
 
 /** Write as anyone in the sandbox and read what Kinshift says back. A visitor
  *  can also add a new family: someone the agency has never heard from, who is
  *  answered by the front desk (spec 005). */
-export function Chat({ people, signal, onAdded, reader }: Props) {
-  const [personId, setPersonId] = useState("");
+export function Chat({ people, personId, onPick, signal, onAdded, notice, reader, field, children }: Props) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -36,6 +46,7 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
   const chosen = personId || people?.[0]?.id || "";
   const person = people?.find((p) => p.id === chosen);
   const stranger = person?.role === "enquirer";
+  const applicant = person?.role === "applicant";
 
   const load = () => {
     if (chosen) api.messages(chosen).then(setMessages).catch(() => {});
@@ -69,9 +80,9 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
     setNotAdded(null);
     try {
       const family = await api.newFamily();
-      await onAdded();
+      await onAdded?.();
       setMessages(null);
-      setPersonId(family.id);
+      onPick(family.id);
     } catch (error) {
       setNotAdded((error as ApiError).message);
     } finally {
@@ -87,14 +98,17 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
         people={people}
         chosen={chosen}
         onPick={(next) => {
-          setPersonId(next);
+          onPick(next);
           setMessages(null);
           setProblem(null);
         }}
       >
-        <Button onClick={addFamily} busy={adding && "Adding…"} disabled={!people}>
-          Write as a new family
-        </Button>
+        {onAdded ? (
+          <Button onClick={addFamily} busy={adding && "Adding…"} disabled={!people}>
+            Write as a new family
+          </Button>
+        ) : null}
+        {children}
         {notAdded ? (
           <p role="alert" className="text-danger">
             {notAdded}
@@ -115,7 +129,12 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
         {messages?.length === 0 ? (
           <p className="px-4 pt-8 text-center text-muted">
             No messages with {person?.name} yet. Write as them below, for example{" "}
-            {stranger ? "“Papa ke liye raat ki care chahiye, Sector 45 mein”" : "“Kal nahi aa paungi”"}.
+            {stranger
+              ? "“Papa ke liye raat ki care chahiye, Sector 45 mein”"
+              : applicant
+                ? "“Namaste, mujhe caregiver ka kaam chahiye”"
+                : "“Kal nahi aa paungi”"}
+            .
           </p>
         ) : null}
       </div>
@@ -128,15 +147,16 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
           onSend={send}
           sending={sending}
           disabled={!chosen}
+          field={field}
         />
         {problem ? (
           <p role="alert" className="text-danger">
             {problem}
           </p>
         ) : null}
-        <div className="text-xs">
-          <Caution reader={reader} />
-        </div>
+        {/* An applicant's notice says who reads their words too, so it takes
+            the place of the other caution. */}
+        <div className="text-xs">{applicant ? <p>{notice}</p> : <Caution reader={reader} />}</div>
       </div>
     </section>
   );

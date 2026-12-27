@@ -14,6 +14,7 @@ import { Group } from "./Panel";
 import { Pair } from "./Pair";
 import { ToneLabel } from "./StatusLabel";
 import { ShortSteps } from "./Timeline";
+import { Wrote } from "./Wrote";
 
 type Props = {
   found: CaseInFull;
@@ -80,19 +81,7 @@ export function CaseView({ found, now, busy, problem, onAct }: Props) {
       ) : null}
 
       {found.words.length ? (
-        <figure className="flex flex-col items-start gap-1">
-          <figcaption className="px-3 text-xs text-muted">{found.person?.name ?? "They"} wrote</figcaption>
-          {found.words.map((words, index) => (
-            <blockquote
-              key={index}
-              className={`bubble on-page left fill-other max-w-[80%] rounded-bubble px-4 py-2 text-base leading-snug wrap-anywhere ${
-                index === found.words.length - 1 ? "tail" : ""
-              }`}
-            >
-              {words}
-            </blockquote>
-          ))}
-        </figure>
+        <Wrote by={`${found.person?.name ?? "They"} wrote`} messages={found.words} />
       ) : null}
 
       {offered.length ? (

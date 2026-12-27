@@ -7,21 +7,23 @@ import { dayOf, timeOf } from "@/lib/timeline";
 import { Clock } from "./Clock";
 import { Wordmark } from "./Logo";
 
-export type Screen = "sandbox" | "console" | "enquiries";
+export type Screen = "sandbox" | "console" | "enquiries" | "applicants" | "care";
 
 const SCREENS: [Screen, string][] = [
   ["sandbox", "Sandbox"],
-  ["console", "Owner’s console"],
+  ["console", "Console"],
   ["enquiries", "Enquiries"],
+  ["applicants", "Applicants"],
+  ["care", "Care"],
 ];
 
-/** The three screens of a sandbox, as one segmented control. The raised tab is
+/** The screens of a sandbox, as one segmented control. The raised tab is
  *  the screen you are on, and it glides there from the last one. Only going
  *  from screen to screen moves it (`share`), never a list changing below. */
 export function Screens({ on }: { on: Screen }) {
-  const shape = "relative flex h-10 items-center justify-center rounded-pill px-3 text-sm whitespace-nowrap lg:h-8 lg:px-5";
+  const shape = "relative flex h-11 items-center justify-center rounded-pill text-sm whitespace-nowrap sm:px-3 lg:h-8 lg:px-5";
   return (
-    <nav aria-label="Screens" className="grid grid-cols-[auto_auto_auto] rounded-pill bg-bubble p-1">
+    <nav aria-label="Screens" className="grid grid-flow-col rounded-pill bg-bubble p-1">
       {SCREENS.map(([to, label]) => {
         // Named, like the tab under it, so that it is drawn above the tab
         // while the tab is on its way.
@@ -47,12 +49,12 @@ export function Screens({ on }: { on: Screen }) {
   );
 }
 
-/** The bar over the three working screens: the name, the screens, and the
+/** The bar over the working screens: the name, the screens, and the
  *  agency with its clock running at the sandbox's own speed. */
 export function AppBar({ on, me, now }: { on: Screen; me: Me | null; now: string | null }) {
   return (
     <header className="sticky top-0 z-10 grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-border bg-background px-4 py-2 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
-      <Link href="/" className="flex h-10 items-center justify-self-start rounded-control">
+      <Link href="/" className="flex h-11 items-center justify-self-start rounded-control">
         <Wordmark />
       </Link>
       <div className="col-span-2 row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">

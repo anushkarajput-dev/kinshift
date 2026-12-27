@@ -6,7 +6,7 @@ import { Showcase } from "@/components/Showcase";
 
 const SCREENS = [
   ["/sandbox", "Sandbox"],
-  ["/console", "Owner’s console"],
+  ["/console", "Console"],
   ["/enquiries", "Enquiries"],
 ];
 

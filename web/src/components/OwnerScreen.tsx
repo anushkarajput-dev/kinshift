@@ -18,12 +18,13 @@ type Props = {
   /** The name of the middle column, for a screen reader: "Case". */
   detailName: string;
   detail: ReactNode;
+  /** The right column: the chat, or on the care screen the weekly questions. */
   chat: ReactNode;
   /** Fills the box it is in, and not the window: a picture of the screen. */
   pictured?: boolean;
 };
 
-/** The frame of the owner's two screens, like a mail app on a tablet: what is
+/** The frame of the owner's screens, like a mail app on a tablet: what is
  *  waiting on the left, the one that is open in the middle, the chat on the
  *  right. Each column scrolls by itself. On a phone they stack. */
 export function OwnerScreen({ on, me, now, name, waiting, over, detailName, detail, chat, pictured = false }: Props) {

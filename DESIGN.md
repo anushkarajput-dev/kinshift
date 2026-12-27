@@ -20,6 +20,9 @@ over any tool's or skill's defaults.
   waiting for the owner, and let them settle the first thing in one press.
   Enquiries: show where each new family stands and what the front desk has
   learned, so the owner can pick up the callback without reading the chat.
+  Applicants (28 Dec): show what each person said, in their own words, so the
+  owner can decide; never suggest a decision. Care (28 Dec): show what was
+  said after a visit and what the family was told; settle nothing here.
 - **References.** `references/*.png` (not in git). Take layout, spacing and
   type discipline; never copy identity, copy or logos.
 
@@ -285,9 +288,11 @@ movement meant.
   list: what kind it is (a word with a small square marker), who or which
   shift, the reason, and how long ago on the agency's clock. The selected row
   is filled with `--accent` and all of its text is `--accent-foreground`.
-- **Screen tabs.** The sandbox, the console and the enquiries screen name
-  each other in one segmented control, in that order (23 Dec). The screen you
-  are on is the raised tab. There is no second marker.
+- **Screen tabs.** The sandbox, the console, enquiries, applicants and care
+  name each other in one segmented control, in that order (23 Dec; five since
+  28 Dec, when "Owner’s console" became "Console" so that all five fit a
+  phone). The screen you are on is the raised tab. There is no second marker.
+  44px tall on a phone.
 - **Enquiry rows.** An enquiry in a list is one button the full width of its
   list, built like a case row: its stage (a word with a small square marker),
   how long ago, the family, and what is known so far in one line. A closed
@@ -313,6 +318,35 @@ movement meant.
   lists for the selected enquiry; with none selected, or once it is closed,
   it is the demo button. Closing cannot be taken back, so both closing
   actions ask first, in a dialog.
+- **A mark has no weight (28 Dec).** The applicants screen never shows a total,
+  a percentage, a rank or a count of what was found, never sorts or filters by
+  one, and gives none a colour: "Found" and "No words found" are the same
+  muted type. How the marks were made is said above them, not after, because
+  keyword matching is often wrong. A quote is a button that lights its words
+  in the message it came from: read out of its message it can mean the
+  opposite. A question nobody answered has no checklist under it.
+- **The applicants screen recommends nothing (28 Dec).** Shortlist and Close
+  are both secondary, side by side, in the API's order. With somebody open the
+  screen has no filled button at all; with nobody open it is "Write as a new
+  applicant". Closing asks first. So does shortlisting while the interview is
+  going, because it stops the interview; after it, one press.
+- **Lists of applicants (28 Dec)** are one per stage, and the heading is the
+  stage, so a row does not repeat it. All of them are above the person they
+  open, on a phone too.
+- **What somebody wrote about a visit gets nothing added (28 Dec).** No
+  summary, category, severity, icon or colour, on the row or on the page: a
+  report passed to the owner looks like any other. It is quoted whole, in
+  bubbles under the writer's name (`Wrote.tsx`), and comes before the
+  questions it answers.
+- **The care screen is a record, not an inbox (28 Dec).** Nothing on a visit
+  can be pressed but the link to its case on the console. The right column is
+  the weekly questions, not a chat. The filled button is the demo button, and
+  only while no visit is open.
+- **A page never says when something will happen unless that is certain
+  (28 Dec).** "The family is told at 5:13 am" was wrong: quiet hours move it.
+  Say what has happened.
+- **A count over a list starts at two (28 Dec).** "1, newest first" says
+  nothing.
 - **A scrolling box is positioned** (`relative`). A visually hidden label
   inside it (`sr-only`) is taken out of the flow, and only a positioned box
   holds it; otherwise it sits far below the panel and the whole page scrolls.
@@ -374,7 +408,7 @@ movement meant.
   first, each in their own language. The button: Pause, Play, Play again.
 - **The day strip (24 Dec):** Under way. None under way. Asking until {time}.
 - **Closing band:** Now see the agency’s side. Sandbox: What just happened to
-  each shift, and why. Owner’s console: What is waiting for the owner, settled
+  each shift, and why. Console: What is waiting for the owner, settled
   in one press. Enquiries: Where each new family stands, and what the front
   desk has learned.
 - **Beside the thread:** Everyone here is invented. An hour passes in a
@@ -505,6 +539,60 @@ movement meant.
   list was not loaded.
 - **Enquiries, under the page:** Everyone here is invented, and so are the
   prices. In a sandbox you are the owner, so there is no sign-in.
+- **Applicants, headings:** Ready for you, Interviewing, Shortlisted, Closed:
+  the API's stage labels. On the right of a row: {day it finished}, or while
+  interviewing: 2 of 7 answered. Under the name: the first three facts, or:
+  Nothing known yet.
+- **Applicants, the buttons:** Write as a new applicant (Adding…). Shortlist
+  (Shortlisting…). Close (Closing…). Check the answers again (Asking…), only
+  when the API lists it. In the chat: Take over the chat. Write as {name}.
+  While writing: Read as the owner.
+- **Applicants, under the two decisions:** Neither sends {name} anything. You
+  tell them yourself, in the chat or by calling. Before it, while the
+  interview is going: Either one ends the interview: nothing more is asked.
+  With only Close: Closing does not send {name} anything. You tell them
+  yourself, in the chat or by calling.
+- **Applicants, dialogs:** Close this application? It moves to Closed. {name}
+  is not told. This cannot be taken back here. Close the application / Keep it
+  open. Shortlist before the interview is finished? Kinshift asks {name}
+  nothing more, so the open questions stay unanswered. This cannot be taken
+  back here. Shortlist / Let the interview finish.
+- **Applicants, a fact with no answer:** Being asked now. Not asked yet. Once
+  the interview is over: Not asked. The API's own: Not answered.
+- **Applicants, a situation:** {name} wrote, over the messages. Or: Not
+  answered, after being asked twice. The agency’s checklist. Under it the
+  API's label and caution, then the API's words for each item and mark.
+- **Applicants, before writing as one:** the API's notice (`applicant_notice`)
+  in foreground text beside the field.
+- **Applicants, empty:** No applicants yet. Write as one, and Kinshift
+  interviews you: five questions about the work, then two about what you would
+  do. With others in the lists: Nobody is waiting for you. An applicant moves
+  here when their interview is finished. Just added: {name} has not written
+  yet. Write as them in the chat, and their answers appear here one by one.
+- **Applicants, under the page:** Everyone here is invented, and so are the
+  questions and the checklist. In a sandbox you are the owner, so there is no
+  sign-in.
+- **Care, panel titles:** Visits. Asked once a week. In a visit: What {name}
+  said. The case. What the family was told.
+- **Care, how a report stands:** Report still open. Report finished. Passed to
+  you. (The page's own words until the API sends some.)
+- **Care, an answer:** Yes. No. In their own words. Not answered. While the
+  report is open: Waiting. Not asked yet. Once it is over: Not asked.
+- **Care, the case:** Waiting for you on the console, or how it ended in the
+  API's words. The link: Open the case.
+- **Care, what the family was told:** the note, as sent, under: Kinshift to
+  {family}, {time}. Or the API's reason there is none. Before it is decided:
+  Nothing yet. The note is decided after the report. About an open case, once
+  it has gone: Told at {time} that the coordinator will call them.
+- **Care, the weekly question:** the API's words. Asked again: {them}. Asked a
+  second time. Over what they wrote: {family} wrote.
+- **Care, the buttons:** A caregiver reports a problem (Adding…). Then:
+  {name}’s visit is about to end. Their report opens here when it does. Ask a
+  family now (Asking…). A refusal is the API's sentence, under its button.
+- **Care, empty:** No visit has been reported on yet. When a visit ends,
+  Kinshift asks its caregiver how it went, and the answers appear here. No
+  family has been asked yet. Once a week, each client’s family is asked how
+  the care has been.
 - No statistics, testimonials or logos appear anywhere. The simulation
   numbers stay in the repository until there is a results page.
 

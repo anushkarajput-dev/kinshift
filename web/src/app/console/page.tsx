@@ -68,9 +68,14 @@ export default function Console() {
         wasOpen.current = new Set(waiting.map((one) => one.id));
         setListProblem(null);
         if (waiting.length) setDemo((now) => (now === "started" ? "idle" : now)); // it has arrived
-        // Nothing chosen yet: open the newest case, so the first thing to
-        // settle is already on screen.
-        if (showing.current === null && waiting.length) pick(waiting[0]);
+        // Nothing chosen yet: open the case a link asked for (the care screen
+        // makes such links), or else the newest, so the first thing to settle
+        // is already on screen.
+        if (showing.current === null) {
+          const asked = new URLSearchParams(window.location.hash.slice(1)).get("case");
+          const first = [...waiting, ...done].find((one) => one.id === asked) ?? waiting[0];
+          if (first) pick(first);
+        }
       },
       (error: ApiError) => setListProblem(error.message),
     );
@@ -149,7 +154,7 @@ export default function Console() {
       on="console"
       me={me}
       now={now}
-      name={`Owner’s console: ${me?.agency ?? ""}`}
+      name={`Console: ${me?.agency ?? ""}`}
       waiting={
         <>
           <CaseList
