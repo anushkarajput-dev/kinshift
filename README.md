@@ -20,8 +20,9 @@ three questions when a visit ends, puts anything that sounds like a problem
 in front of the owner in the caregiver's own words, answers a client's family
 from the roster, sends the family a note after each visit and asks them once
 a week how the care has been. It reads by word lists; the code for a model to
-read beside them is built, and no model has been scored for it yet. It is not
-deployed. There is a
+read beside them is built, and on 27 Dec 2026 a model was scored on the two
+care sets and earned its place, though nothing reads with it yet
+([the results](docs/results/coordinator-readers.md)). There is a
 web app in front of the first two: a landing page where you play the caregiver being asked, a
 sandbox screen that shows every step, an owner's console for what the agents
 cannot settle alone, and an enquiries screen. The recruiter and the care
@@ -173,7 +174,11 @@ Five rules shape the code.
    with the app connecting as a role that cannot bypass it (`db.py`,
    `migrations/`).
 5. **Time is a per-tenant clock.** Real for agencies, fast for sandboxes, manual
-   for tests (`clock.py`). Timers are due on that clock.
+   for tests (`clock.py`). Timers are due on that clock. A fast clock waits
+   while the app is stopped: the worker leaves a mark every second, and a
+   worker that starts and finds the mark old holds each sandbox's clock back
+   by that long before it takes a job (`heartbeat.py`), so a deploy is not
+   ninety sandbox minutes in which nothing was read.
 
 | Path | What it holds |
 |---|---|
@@ -345,9 +350,9 @@ debrief in `docs/learn/` that explains every decision.
 
 A screen for the recruiter and one for care cases, notes and weekly
 answers, voice notes, Telegram, the Google Sheet import, and sign-in for
-owners. No model has read a report answer or a family's message, or worded a
-note, outside tests with scripted stand-ins: the recording day is still to
-come, and until then the word lists read and the fixed note goes. The model
+owners. A model has read the care coordinator's two sets and worded twelve
+notes, once, on the laptop (27 Dec 2026); in the product the word lists
+still read and the fixed note goes. The front desk's model
 has run
 only on the laptop, and has been scored only on two sets that its builder
 wrote: the browser checks with a live model, and the caregivers' 42 sample

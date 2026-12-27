@@ -2,7 +2,7 @@
 
 A second database in the tests' own Postgres is taken to migration 0011, given
 a demo agency (people, clients, a week of visits in every state, their timers
-and steps), and then taken to the newest migration. Every row of every table
+and steps), and then taken to migration 0012. Every row of every table
 that was there before must be the same afterwards, the one new column empty.
 
 The larger check, on a database holding what weeks 5 to 8 leave behind, is
@@ -77,7 +77,9 @@ async def test_check_324_migration_0012_keeps_every_row(database_urls: dict[str,
         assert before["shifts"][0] == made["shifts"] > 100
         assert before["people"][0] > 50 and before["jobs"][0] > 100
 
-        _migrate(owner_url.render_as_string(hide_password=False), "head")
+        # To 0012 and no further: a later migration has its own test, and
+        # "the newest" here made this one fail the day 0013 was written.
+        _migrate(owner_url.render_as_string(hide_password=False), "0012")
 
         assert set(await _tables(db)) == set(before_tables) | NEW_TABLES
         assert await _rows(db, tenant_id, before_tables) == before, "every row as it was"

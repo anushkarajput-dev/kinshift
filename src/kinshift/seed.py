@@ -118,6 +118,18 @@ async def seed_demo_agency(conn: AsyncConnection, tenant_id: UUID, *, seed: int 
         ),
         people,
     )
+    # Everyone gets their chat row now, the row `gateway.conversation_for`
+    # would make at the first message to them. Made there, two jobs that each
+    # wrote first to the same two people in opposite order each made one row
+    # and waited for the other's (spec 012, section 3.4).
+    await conn.execute(
+        text(
+            "INSERT INTO conversations (tenant_id, person_id, channel, external_id) "
+            "VALUES (:t, :id, 'sim', :external)"
+        ),
+        [{"t": person["t"], "id": person["id"], "external": str(person["id"])}
+         for person in people],
+    )
     await conn.execute(
         text(
             "INSERT INTO clients (id, tenant_id, name, pincode, family_id, prefs) "

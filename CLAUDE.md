@@ -320,6 +320,29 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
 - **A recording belongs to its prompt.** Recorded model answers are found by
   the instructions plus what the model was shown. Change a prompt and the
   recordings must be made again with a key; they never replay silently.
+- **A stop is not time passing.** A running worker renews one row once a
+  second (`worker_heartbeat`, `heartbeat.py`), from a task of its own so a
+  slow job does not delay it. A worker that starts and finds the row more
+  than five seconds old does this before it takes any job, in one
+  transaction that locks the row: deletes the sandboxes whose real time is
+  over, holds every other fast clock back by the silence (never past its
+  newest step, never past its own start, never for under a second), makes
+  the jobs left "running" ready, and records one `sandbox.resumed` step per
+  clock held. A start that fails is tried again; no job is taken first.
+- **Only the app's worker leaves a mark.** `Worker.run_forever` beats and
+  starts like this; `run_once` and `run_until_idle` do neither, so a test or
+  a simulation can never hold a clock. Every time in it is the database's
+  own (`now()`), because on the live site the app and the database are two
+  machines. A real clock and a clock set by hand are never held.
+- **A seeded person has their chat row from the seed** (`('sim', their id)`,
+  the row `gateway.conversation_for` would make). Someone who writes in
+  first (an applicant, a new family) gets theirs with that first message.
+- **A test that "X is never done to Y" puts Y where X would be done.** Three
+  deliberate breaks (a real clock held, a clock set by hand held) got past a
+  test whose agencies were a moment old, and so were left alone by another
+  rule. This is "two things wrong at once" from the other side.
+- **A migration's test names its migration, never "head".** The test for
+  0012 migrated to the newest and failed the day 0013 was written.
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -397,26 +420,17 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   the browser tests start it, so any run over 30 seconds fails. Cause unknown.
   The fix is `npx playwright install chromium` and dropping `channel: "chrome"`
   from `web/playwright.config.ts`, once the owner approves the download.
-- **Known problem, any machine:** a sandbox's clock keeps running while the
-  app is stopped. Start the app after a long stop with many sandboxes alive
-  and its worker needs minutes to work through their overdue timers; browser
-  tests and screenshot scripts run in that window time out. Wait for it, or
-  `./scripts/dev-db.sh reset` if the dev data does not matter. Not fixed.
-  **It also gets visits wrong** (seen 26 Dec 2026 in a test that moved a
-  sandbox's clock three hours at once). An overdue deadline runs before a
-  message that arrived in the same catch-up is read, because a message is
-  read after its short pause. Each caregiver's "coming" and the confirmation
-  deadline were overdue together, so all eight visits were opened for no
-  confirmation and searched for. Then "coming" and "arrived" were read as one
-  batch and taken as "coming": each visit was given back, the arrival was
-  lost, and its no-show timer had already run and found nobody booked. None
-  was checked in, none ended, none had a report, and nobody was told. By the
-  same reasoning an app stopped for about a minute and a half with a sandbox
-  alive (ninety sandbox minutes) would do this, and a shorter stop that
-  covers one message and its deadline would ask other caregivers, or tell
-  the family, for nothing; neither has been tried. Every deploy is such a
-  stop. Not fixed, and not looked for on the live site. In a test, move a
-  sandbox's clock a few minutes at a time.
+- **Fixed 27 Dec 2026 (spec 012): a stop of the app is no longer time
+  passing in a sandbox.** Until then a sandbox's clock kept running while
+  the app was stopped, and a stop of ninety seconds (ninety sandbox minutes)
+  opened all eight of a morning's visits for "no confirmation", lost every
+  arrival and told nobody: an overdue deadline ran before the message that
+  beat it was read. Every deploy was such a stop. Now see the rule "A stop
+  is not time passing" above. What is still true: **moving a sandbox's clock
+  hours at once by hand is not a stop** and still gets visits wrong, because
+  nothing holds a clock that a test moved. In a test, move a sandbox's clock
+  to its next timer (`_play` in `tests/test_a_stop_before_the_visits.py`),
+  or a few minutes at a time.
 - **Week 5, done, pushed and deployed 25 Dec 2026 (spec 004):** cases (one
   thing waiting for the owner), the owner's actions (assign, search again,
   close unfilled, accept or turn down a "yes, but"), taking over a chat and
@@ -481,11 +495,17 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   changed while building; `docs/learn/week-8-second-half-debrief.md` has
   the rest. Migrations 0011 and 0012 have run only on test databases and a
   private one.
-- **No care model has been scored, so none reads, and no live call has been
-  made for spec 011.** `KINSHIFT_LLM_CARE_MODEL` is empty. Everything "with
-  a key" in it was built against scripted stand-ins. Check 326, the
-  recording day, is the owner's: `compare_care_readers.py --record --one`,
-  then `--record`.
+- **The care sets were recorded on 27 Dec 2026 (check 326) and
+  `openai/gpt-oss-20b` may read.** 60 readings and 12 drafts are under
+  `tests/data/recordings/`, not committed yet. On the two sets it lost no
+  problem, raised 12 false alarms against the lists' 18, lost none of the
+  11 complaints or weekly problems to a roster answer against the lists'
+  2, and all 12 note drafts passed the check. `KINSHIFT_LLM_CARE_MODEL` is
+  still empty, so nothing reads with it: the line in `.env`, and on the
+  live machine, is the owner's. Still to record: the recruiter's sets
+  (check 209), the front desk's again (checks 148 and 149), and the
+  caregivers' 42 replies with checks 130 and 131. One a day: each model
+  allows 100 calls a day.
 - **The word lists' first reading scores (26 Dec 2026, no model,
   `docs/results/coordinator-readers.md`).** All 24 written problems reach
   the owner, 11 of them only because the reply was too long to be a plain
@@ -511,6 +531,20 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   first. A family approving a replacement gets its own spec later. This
   folder commits as `anushkarajput-dev` since that day, and `origin` is the
   renamed account's address.
+- **Week 9, first part, built 27 Dec 2026 (spec 012, approved that day):**
+  `heartbeat.py`, the beat and the start in `Worker.run_forever`, migration
+  0013 (one table, one row), the seed's chat rows, `sandbox.resumed` with its
+  words in `web/src/lib/timeline.ts`. Checks 327 to 352 are tests or runs
+  made that day: the 300 plain and 300 care timelines are the same event for
+  event as before, quiet and beside a `VACUUM` loop; 43 deliberate breaks,
+  40 noticed, and the three that were not were one test (above). Section 7
+  of the spec has what changed while building. Next: spec 013, the
+  rulebook, written for the owner's approval before any code.
+- **An app on a database without migration 0013 takes no job.** Its
+  worker logs "could not start after a silence" and tries again until the
+  table is there. `./scripts/dev-db.sh start` migrates every time, and the
+  container migrates before the app starts, so this is seen only with a
+  private Postgres that was migrated by hand before 27 Dec 2026.
 - **Rule I8 broke once in about 3,000 agencies run with three workers
   (26 Dec 2026)** and not again in 1,248 tries, so how is not known. What
   was fixed is what reading the code showed: "checked in", "message when
@@ -684,9 +718,10 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   takes longer to make every week. **A test never waits on real time for a
   limit: it moves the clock the limit reads** (`tests/test_public.py`,
   check 17).
-- **Known problem, rare:** two jobs that each send a first message to the same
-  two people, in opposite order, can deadlock in `gateway.conversation_for`
-  (both insert the chat row). Postgres ends one, the job is retried and
-  nothing is lost; the dev database's log shows it about once in several
-  hundred simulated agencies. Giving every person their chat row when they
-  are created would remove it. Not fixed.
+- **Fixed 27 Dec 2026 (spec 012): the rare deadlock in
+  `gateway.conversation_for`.** Two jobs that each sent a first message to
+  the same two people in opposite order both inserted a chat row and waited
+  for the other's. The seed now gives every person their chat row. On one
+  private database, 900 agencies with the simulated owner and three workers
+  deadlocked there twice on the old code and not at all on the new. An
+  agency seeded before the fix keeps the old path.

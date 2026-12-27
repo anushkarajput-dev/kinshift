@@ -15,7 +15,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import events, jobs
+from kinshift import events, heartbeat, jobs
 from kinshift.db import Database
 from kinshift.jobs import Job
 
@@ -123,18 +123,68 @@ class Worker:
                 break
         return ran
 
-    async def run_forever(self, stop: asyncio.Event, poll_seconds: float = 0.5) -> None:
+    async def run_forever(self, stop: asyncio.Event, poll_seconds: float = 0.5, *,
+                          beat_seconds: float = heartbeat.BEAT_SECONDS) -> None:
+        """Take jobs until asked to stop. This is the app's worker, and the only
+        way of running jobs that leaves a mark (spec 012): `run_once` and
+        `run_until_idle` are for tests and the simulator and leave none.
+
+        Before the first job, an old mark is taken for what it is: nothing
+        was running, so every sandbox's clock is held back by that long.
+        """
         while not stop.is_set():
             try:
-                worked = await self.run_once()
+                await self.start()
+                break
             except Exception:
-                log.exception("worker loop error")
-                worked = False
-            if not worked:
+                # No job is taken until this has been done: a worker that
+                # went on without it would run a stopped sandbox's deadlines
+                # before the answers that beat them.
+                log.exception("could not start after a silence; trying again")
+                await _wait(stop, poll_seconds)
+        finished = asyncio.Event()
+        beating = asyncio.create_task(self._beat(finished, beat_seconds))
+        try:
+            while not stop.is_set():
                 try:
-                    await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
-                except TimeoutError:
-                    pass
+                    worked = await self.run_once()
+                except Exception:
+                    log.exception("worker loop error")
+                    worked = False
+                if not worked:
+                    await _wait(stop, poll_seconds)
+        finally:
+            # The last mark is left after the last job, not when stop was asked.
+            finished.set()
+            await beating
+
+    async def start(self) -> heartbeat.Resumed:
+        """What a worker does before its first job (`heartbeat.resume`), in
+        one transaction, and a line in the log if there had been a stop."""
+        async with self.db.transaction() as conn:
+            resumed = await heartbeat.resume(conn)
+        if resumed.stopped:
+            log.warning(
+                "nothing ran for %.0f seconds: %d fast clocks held, %d expired sandboxes "
+                "deleted, %d jobs left running made ready",
+                resumed.silence, len(resumed.held), resumed.deleted, resumed.released,
+            )
+        return resumed
+
+    async def _beat(self, finished: asyncio.Event, seconds: float) -> None:
+        """Renew the mark until the worker has finished, and once more then.
+        It has a task of its own, so a job that takes eight seconds does not
+        delay it. A mark that cannot be written is never a reason to stop."""
+        while True:
+            last = finished.is_set()
+            try:
+                async with self.db.transaction() as conn:
+                    await heartbeat.beat(conn)
+            except Exception as exc:
+                log.warning("could not renew the worker's heartbeat: %r", exc)
+            if last:
+                return
+            await _wait(finished, seconds)
 
     async def _jump_to_next_timer(self) -> bool:
         if self.only_tenant is None:
@@ -159,3 +209,11 @@ class Worker:
                 )
             ).first()
         return row is not None
+
+
+async def _wait(event: asyncio.Event, seconds: float) -> None:
+    """Until the event is set, or for this long."""
+    try:
+        await asyncio.wait_for(event.wait(), timeout=seconds)
+    except TimeoutError:
+        pass
