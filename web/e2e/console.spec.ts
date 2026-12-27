@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Spec 004, check 62.
 test("with no sandbox, the console offers to start one, and then shows an empty inbox", async ({ page }) => {
@@ -27,7 +27,8 @@ test("the demo brings a case; accepting the condition confirms the shift and sho
   await expect(found.getByRole("heading", { name: "The owner accepted it" })).toBeVisible({ timeout: 20_000 });
   await expect(found.getByText("Confirmed", { exact: true })).toBeVisible();
   await expect(found.getByText("Telling the family who is coming")).toBeVisible();
-  await expect(page.locator("section", { hasText: "Settled" }).last().getByText("The owner accepted it")).toBeVisible();
+  const settled = page.locator("section").filter({ has: page.getByRole("heading", { name: "Settled", exact: true, level: 2 }) });
+  await expect(settled.getByText("The owner accepted it")).toBeVisible();
 
   // On a wide screen the console is one screenful: the panels scroll, the
   // page does not. (A long chat once stretched the page by its own length.)
@@ -53,10 +54,9 @@ test("at phone width the console does not scroll sideways, with a case open", as
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-// Seen in the keyboard pass: after Escape, focus was left on nothing, so the
-// next Tab started again from the top of the page. The cases are made up here
-// (the sandbox is real) so the test does not wait for a search to run out.
-test("a dialog opened from the keyboard gives focus back to the button that opened it", async ({ page }) => {
+// One case, made up here (the sandbox is real), so a test does not wait for a
+// search to run out.
+async function withAnUnfilledShift(page: Page) {
   const found = {
     id: "00000000-0000-4000-8000-000000000001", kind: "uncovered_shift", status: "open",
     reason: "Everyone who was asked has declined", outcome: null,
@@ -75,6 +75,12 @@ test("a dialog opened from the keyboard gives focus back to the button that open
 
   await page.goto("/console");
   await page.getByRole("button", { name: "Start a new sandbox" }).click();
+}
+
+// Seen in the keyboard pass: after Escape, focus was left on nothing, so the
+// next Tab started again from the top of the page.
+test("a dialog opened from the keyboard gives focus back to the button that opened it", async ({ page }) => {
+  await withAnUnfilledShift(page);
 
   const close = page.getByRole("button", { name: "Close without a caregiver" });
   await close.focus();
@@ -92,4 +98,15 @@ test("a dialog opened from the keyboard gives focus back to the button that open
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(assign).toBeFocused();
+});
+
+// Seen while taking screenshots: pressing the case that was already open
+// emptied the middle of the screen, and nothing filled it again.
+test("pressing the case that is already open leaves it open", async ({ page }) => {
+  await withAnUnfilledShift(page);
+  const assign = page.getByRole("button", { name: "Assign someone" });
+  await expect(assign).toBeVisible();
+  await page.getByRole("button", { name: /Shift not filled/ }).click();
+  await page.waitForTimeout(300);
+  await expect(assign).toBeVisible({ timeout: 2_000 });
 });

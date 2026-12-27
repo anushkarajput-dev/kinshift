@@ -65,19 +65,43 @@ for (const view of views) {
   const said = await look(view, false, async (page, shot) => {
     await page.goto(BASE + "/");
     await page.getByRole("button", { name: "Cancel the next shift" }).waitFor({ timeout: 10_000 });
-    await page.waitForTimeout(400); // how a message is read arrives from the server
+    await page.waitForTimeout(1500); // the headline has arrived, and how a message is read
     await shot("landing-idle");
     await page.getByRole("button", { name: "Cancel the next shift" }).click();
     await page.getByText(/^You are /).waitFor({ timeout: 12_000 });
-    await page.locator("ol li").first().waitFor({ timeout: 8_000 });
-    await page.waitForTimeout(400);
+    await page.locator(".device .thread li").first().waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(900);
     await shot("landing-asked");
-    await page.locator("form button[type=button]").first().click();
-    await page.getByText("See every step").waitFor({ timeout: 8_000 });
+    await page.locator(".device .quick button").first().click();
+    await page.getByText("See every step").waitFor({ timeout: 10_000 });
     await page.waitForTimeout(1000);
     await shot("landing-confirmed");
   });
   console.log(view.name, "landing:", said);
+}
+
+// 1b. The rest of the landing page: the exchange part-way and played out, and
+//     the tablet with each of the three screens on it.
+for (const view of views) {
+  const said = await look(view, false, async (page) => {
+    const seen = (state) => page.screenshot({ path: `../.review/${state}-${view.name}.png` });
+    await page.goto(BASE + "/");
+    await page.waitForTimeout(800);
+    await page.evaluate(() => document.getElementById("how").scrollIntoView());
+    await page.waitForTimeout(3000);
+    await seen("landing-how-playing");
+    await page.getByRole("button", { name: "Play again" }).waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(600);
+    await page.locator("#how").screenshot({ path: `../.review/landing-how-${view.name}.png` });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    for (const name of ["Sandbox", "Owner’s console", "Enquiries"]) {
+      await page.locator("section li").getByRole("link", { name }).focus();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(700);
+      await seen(`landing-agency-${name.split(/\W/)[0].toLowerCase()}`);
+    }
+  });
+  console.log(view.name, "landing, below:", said);
 }
 
 // 2. No sandbox, and a new one.
@@ -104,7 +128,9 @@ await new Promise((done) => setTimeout(done, 2000)); // the family is told
 for (const view of views) {
   const said = await look(view, true, async (page, shot) => {
     await page.goto(BASE + "/sandbox");
-    await page.getByText("Replacement confirmed").first().waitFor({ timeout: 10_000 });
+    // The title, not a step: a phone shows the newest eight, and with many
+    // people told "it is filled" the confirming step is the ninth.
+    await page.getByRole("heading", { name: / has .+ shift$/ }).waitFor({ timeout: 10_000 });
     await page.waitForTimeout(800);
     await shot("sandbox-refilled");
   });

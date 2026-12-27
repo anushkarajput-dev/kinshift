@@ -120,6 +120,7 @@ for (const view of views) {
 
     await page.locator('[data-action="lost"]').click();
     await page.getByRole("alertdialog").waitFor();
+    await page.waitForTimeout(600); // it springs up
     await shot("close");
     await page.getByRole("button", { name: "Keep it open" }).click();
 

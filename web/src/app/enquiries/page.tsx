@@ -1,17 +1,15 @@
 "use client";
 
-import Link from "next/link";
-import { useRef, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { EnquiryList } from "@/components/EnquiryList";
 import { EnquiryView } from "@/components/EnquiryView";
-import { Wordmark } from "@/components/Logo";
-import { NoSandbox, Screens } from "@/components/NoSandbox";
+import { NoSandbox } from "@/components/NoSandbox";
 import { OwnerChat } from "@/components/OwnerChat";
-import { Panel, Rows } from "@/components/Panel";
+import { NoDetail, OwnerScreen } from "@/components/OwnerScreen";
 import { ApiError, api, type Enquiry, type EnquiryInFull } from "@/lib/api";
 import { enquiryActionsOf } from "@/lib/enquiries";
-import { dayOf, timeOf } from "@/lib/timeline";
+import { useAgencyClock } from "@/lib/useClock";
 import { useSandbox } from "@/lib/useSandbox";
 import { useReloadOn, useTimeline } from "@/lib/useTimeline";
 
@@ -22,6 +20,7 @@ import { useReloadOn, useTimeline } from "@/lib/useTimeline";
 export default function Enquiries() {
   const { stage, live, me, people, reloadPeople, problem: startProblem, start } = useSandbox();
   const { events, expired } = useTimeline(live);
+  const now = useAgencyClock(me);
 
   const [open, setOpen] = useState<Enquiry[] | null>(null);
   const [closed, setClosed] = useState<Enquiry[] | null>(null);
@@ -39,6 +38,7 @@ export default function Enquiries() {
   const [nudge, setNudge] = useState(0);
   const composer = useRef<HTMLInputElement>(null);
   const showing = useRef<string | null>(null);
+  const wasOpen = useRef(new Set<string>());
 
   const enquirySignal = events.filter((event) => /^(enquiry|owner)\./.test(event.type)).length;
   const chatSignal = events.filter((event) => /^(message|owner)\./.test(event.type)).length;
@@ -46,19 +46,30 @@ export default function Enquiries() {
   useReloadOn(events.filter((event) => event.type === "enquiry.opened").length, reloadPeople, live);
 
   function pick(next: Enquiry) {
+    if (showing.current !== next.id) setFound(null); // the one already open stays open
     showing.current = next.id;
     setPicked(next.id);
-    setFound(null);
     setProblem(null);
     setChatWith(next.person.id);
   }
 
   const loadLists = () =>
     Promise.all([api.enquiries("open"), api.enquiries("closed")]).then(
-      ([waiting, done]) => {
-        setOpen(waiting);
-        setClosed(done);
+      ([all, done]) => {
+        // The two lists are asked for separately, so an enquiry closed in
+        // between is in both. It is closed.
+        const waiting = all.filter((one) => !done.some((other) => other.id === one.id));
+        const show = () => {
+          setOpen(waiting);
+          setClosed(done);
+        };
+        // One that changes list travels there, which takes a transition.
+        // Anything else is shown at once.
+        if (done.some((one) => wasOpen.current.has(one.id))) startTransition(show);
+        else show();
+        wasOpen.current = new Set(waiting.map((one) => one.id));
         setListProblem(null);
+        if (waiting.length) setWriting(null); // they have written
         // Nothing chosen yet: open the newest enquiry, so there is something
         // to read as soon as one arrives.
         if (showing.current === null && waiting.length) pick(waiting[0]);
@@ -116,88 +127,91 @@ export default function Enquiries() {
   // With none on screen, it is the demo button.
   const enquiryHasAction = found !== null && enquiryActionsOf(found).length > 0;
   const demoButton = (
-    <Button kind={enquiryHasAction ? "secondary" : "primary"} onClick={newFamily} busy={demo === "busy" && "Starting…"}>
-      A new family writes in
-    </Button>
+    <div className="flex flex-col items-start gap-2">
+      <Button kind={enquiryHasAction ? "secondary" : "primary"} onClick={newFamily} busy={demo === "busy" && "Starting…"}>
+        A new family writes in
+      </Button>
+      {demoProblem ? (
+        <p role="alert" className="text-danger">
+          {demoProblem}
+        </p>
+      ) : null}
+    </div>
   );
 
   return (
-    <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pb-8 text-sm sm:px-6 lg:h-dvh lg:px-8 lg:pb-6">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
-        <Link href="/" className="flex h-11 items-center"><Wordmark /></Link>
-        <p className="text-muted">
-          <span className="font-medium text-foreground">{me?.agency}</span>
-          {me ? (
-            <>
-              {" "}
-              <span className="tabular-nums">
-                {dayOf(me.now)} {timeOf(me.now)}
-              </span>
-            </>
-          ) : null}
-        </p>
-        <div className="mr-auto">
-          <Screens on="enquiries" />
-        </div>
-        {open?.length ? demoButton : null}
-        {demoProblem && open?.length ? (
-          <p role="alert" className="w-full text-danger">
-            {demoProblem}
-          </p>
-        ) : null}
-      </header>
-
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)] lg:grid-rows-[minmax(0,3fr)_minmax(0,2fr)]">
-        <h1 className="sr-only">Enquiries: {me?.agency}</h1>
-
-        <EnquiryList
-          title="Open"
-          className="lg:col-start-1 lg:row-start-1"
-          enquiries={open}
-          now={me?.now ?? null}
-          selected={picked}
-          onPick={pick}
-          problem={listProblem}
-          onRetry={() => setNudge((n) => n + 1)}
-          empty={
-            <>
-              <p className="text-muted">
-                {writing
-                  ? `${writing} is writing in. Their enquiry appears here in a few seconds.`
-                  : "No enquiries yet. One opens when someone who is not a client writes in."}
-              </p>
-              {writing ? null : (
-                <>
-                  <div>{demoButton}</div>
-                  <p className="text-muted">
-                    A simulated family writes in and answers each question, so you can watch an enquiry reach a booked
-                    callback.
-                  </p>
-                </>
-              )}
-              {demoProblem ? (
-                <p role="alert" className="text-danger">
-                  {demoProblem}
+    <OwnerScreen
+      on="enquiries"
+      me={me}
+      now={now}
+      name={`Enquiries: ${me?.agency ?? ""}`}
+      waiting={
+        <>
+          <EnquiryList
+            title="Open"
+            size="large"
+            enquiries={open}
+            now={now}
+            selected={picked}
+            onPick={pick}
+            problem={listProblem}
+            onRetry={() => setNudge((n) => n + 1)}
+            empty={
+              <>
+                <p className="text-base text-muted">
+                  {writing
+                    ? `${writing} is writing in. Their enquiry appears here in a few seconds.`
+                    : "No enquiries yet. One opens when someone who is not a client writes in."}
                 </p>
-              ) : null}
-            </>
-          }
-        />
-
-        <Panel title="Enquiry" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {picked === null ? (
-            <p className="p-4 text-muted">Pick an enquiry from the list to see what is known and what was said.</p>
-          ) : found ? (
-            <EnquiryView key={found.id} found={found} now={me?.now ?? found.opened_at} busy={busy} problem={problem} onAct={act} />
-          ) : problem ? (
-            <p role="alert" className="p-4 text-danger">
-              {problem}
-            </p>
-          ) : (
-            <Rows count={6} />
-          )}
-        </Panel>
-
+                {writing ? null : (
+                  <>
+                    {demoButton}
+                    <p className="text-muted">
+                      A simulated family writes in and answers each question, so you can watch an enquiry reach a booked
+                      callback.
+                    </p>
+                  </>
+                )}
+              </>
+            }
+          />
+          {open?.length ? demoButton : null}
+        </>
+      }
+      over={
+        <>
+          <EnquiryList
+            title="Closed"
+            // Both lists load together. When that failed, the panel above says
+            // so; this one must not look as if it were still loading.
+            enquiries={closed ?? (listProblem ? [] : null)}
+            now={now}
+            selected={picked}
+            onPick={pick}
+            empty={
+              <p className="text-muted">
+                {closed
+                  ? "Nothing closed yet. An enquiry moves here when you close it, or when the family lives where the agency does not work."
+                  : "This list was not loaded."}
+              </p>
+            }
+          />
+          <p className="mt-auto px-1 text-xs text-muted">
+            Everyone here is invented, and so are the prices. In a sandbox you are the owner, so there is no sign-in.
+          </p>
+        </>
+      }
+      detailName="Enquiry"
+      detail={
+        picked !== null && found ? (
+          <EnquiryView key={found.id} found={found} now={now ?? found.opened_at} busy={busy} problem={problem} onAct={act} />
+        ) : (
+          <NoDetail picked={picked !== null} problem={problem}>
+            Pick an enquiry from the list to see what is known and what was said.
+          </NoDetail>
+        )
+      }
+      chat={
         <OwnerChat
           people={people}
           personId={chatWith}
@@ -206,29 +220,7 @@ export default function Enquiries() {
           onChanged={() => setNudge((n) => n + 1)}
           composer={composer}
         />
-
-        <EnquiryList
-          title="Closed"
-          className="lg:col-start-1 lg:row-start-2"
-          // Both lists load together. When that failed, the panel above says
-          // so; this one must not look as if it were still loading.
-          enquiries={closed ?? (listProblem ? [] : null)}
-          now={me?.now ?? null}
-          selected={picked}
-          onPick={pick}
-          empty={
-            <p className="text-muted">
-              {closed
-                ? "Nothing closed yet. An enquiry moves here when you close it, or when the family lives where the agency does not work."
-                : "This list was not loaded."}
-            </p>
-          }
-        />
-      </main>
-
-      <p className="text-xs text-muted">
-        Everyone here is invented, and so are the prices. In a sandbox you are the owner, so there is no sign-in.
-      </p>
-    </div>
+      }
+    />
   );
 }

@@ -3,10 +3,9 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, type DeskFacts, type Message, type Person, type Reading } from "@/lib/api";
 import { useNewestInView } from "@/lib/useNewestInView";
-import { grouped } from "@/lib/useSandbox";
 import { useReloadOn } from "@/lib/useTimeline";
 import { Button } from "./Button";
-import { Panel } from "./Panel";
+import { ChatHead, Composer } from "./ChatParts";
 import { Caution } from "./ReadingNote";
 import { Thread } from "./Thread";
 
@@ -50,8 +49,7 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
     if (stranger && !facts) api.deskFacts().then(setFacts).catch(() => {});
   }, [stranger, facts]);
 
-  async function send(event: React.FormEvent) {
-    event.preventDefault();
+  async function send() {
     if (!chosen || !draft.trim()) return;
     setSending(true);
     setProblem(null);
@@ -82,86 +80,64 @@ export function Chat({ people, signal, onAdded, reader }: Props) {
   }
 
   return (
-    <Panel title="Chat">
-      <div className="flex h-full min-h-80 flex-col">
-        <div className="flex flex-col gap-2 border-b border-border p-4">
-          <div className="flex items-end gap-2">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-muted">
-              Write as
-              <select
-                value={chosen}
-                onChange={(event) => {
-                  setPersonId(event.target.value);
-                  setMessages(null);
-                  setProblem(null);
-                }}
-                disabled={!people}
-                className="h-11 rounded-control border border-border bg-surface px-2 text-base text-foreground sm:h-9 sm:text-sm"
-              >
-                {grouped(people).map(([label, members]) => members.length === 0 ? null : (
-                  <optgroup key={label} label={label}>
-                    {members.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            <Button onClick={addFamily} busy={adding && "Adding…"} disabled={!people}>
-              Write as a new family
-            </Button>
-          </div>
-          {notAdded ? (
-            <p role="alert" className="text-danger">
-              {notAdded}
-            </p>
-          ) : null}
-          {stranger ? (
-            <p className="text-muted">
-              New families are answered by the front desk.
-              {facts
-                ? ` Its prices are invented: ${facts.rate_card.join("; ")}. Callbacks are booked in office hours, ${facts.office_hours}.`
-                : " Its prices are invented."}
-            </p>
-          ) : null}
-        </div>
+    <section className="flex h-160 min-h-0 flex-col bg-surface lg:h-auto">
+      <h2 className="sr-only">Chat</h2>
+      <ChatHead
+        label="Write as"
+        people={people}
+        chosen={chosen}
+        onPick={(next) => {
+          setPersonId(next);
+          setMessages(null);
+          setProblem(null);
+        }}
+      >
+        <Button onClick={addFamily} busy={adding && "Adding…"} disabled={!people}>
+          Write as a new family
+        </Button>
+        {notAdded ? (
+          <p role="alert" className="text-danger">
+            {notAdded}
+          </p>
+        ) : null}
+        {stranger ? (
+          <p className="text-left text-xs text-muted">
+            New families are answered by the front desk.
+            {facts
+              ? ` Its prices are invented: ${facts.rate_card.join("; ")}. Callbacks are booked in office hours, ${facts.office_hours}.`
+              : " Its prices are invented."}
+          </p>
+        ) : null}
+      </ChatHead>
 
-        <div ref={thread} className="relative min-h-0 flex-1 overflow-y-auto p-4">
-          {messages?.length ? <Thread messages={messages} /> : null}
-          {messages?.length === 0 ? (
-            <p className="text-muted">
-              No messages with {person?.name} yet. Write as them below, for example{" "}
-              {stranger ? "“Papa ke liye raat ki care chahiye, Sector 45 mein”" : "“Kal nahi aa paungi”"}.
-            </p>
-          ) : null}
-        </div>
-
-        <form onSubmit={send} className="flex flex-col gap-2 border-t border-border p-4">
-          <label className="flex flex-col gap-1 text-muted">
-            Message{person ? ` from ${person.name}` : ""}
-            <span className="flex gap-2">
-              <input
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                maxLength={1000}
-                disabled={!chosen}
-                className="h-11 min-w-0 flex-1 rounded-control border border-border bg-surface px-3 text-base text-foreground sm:h-9"
-              />
-              <Button type="submit" busy={sending && "Sending…"} disabled={!draft.trim()}>
-                Send
-              </Button>
-            </span>
-          </label>
-          {problem ? (
-            <p role="alert" className="text-danger">
-              {problem}
-            </p>
-          ) : null}
-          <Caution reader={reader} />
-        </form>
+      <div ref={thread} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+        {messages?.length ? <Thread key={chosen} messages={messages} /> : null}
+        {messages?.length === 0 ? (
+          <p className="px-4 pt-8 text-center text-muted">
+            No messages with {person?.name} yet. Write as them below, for example{" "}
+            {stranger ? "“Papa ke liye raat ki care chahiye, Sector 45 mein”" : "“Kal nahi aa paungi”"}.
+          </p>
+        ) : null}
       </div>
-    </Panel>
+
+      <div className="flex flex-col gap-2 px-4 pt-2 pb-4">
+        <Composer
+          label={`Message${person ? ` from ${person.name}` : ""}`}
+          value={draft}
+          onChange={setDraft}
+          onSend={send}
+          sending={sending}
+          disabled={!chosen}
+        />
+        {problem ? (
+          <p role="alert" className="text-danger">
+            {problem}
+          </p>
+        ) : null}
+        <div className="text-xs">
+          <Caution reader={reader} />
+        </div>
+      </div>
+    </section>
   );
 }

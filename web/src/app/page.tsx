@@ -1,37 +1,47 @@
-import { Wordmark } from "@/components/Logo";
+import Link from "next/link";
 import { Hero } from "@/components/Hero";
+import { Wordmark } from "@/components/Logo";
+import { Refill } from "@/components/Refill";
+import { Showcase } from "@/components/Showcase";
 
-const STEPS = [
-  ["A caregiver says she cannot come.", "Her message is read, and the shift opens up."],
-  ["Kinshift works out who to ask.", "Free that night, rested, the right skills, close by. Three people first."],
-  ["The first yes is confirmed.", "Exactly one, even when two replies land together. The rest are told it is filled."],
-  ["The family hears who is coming.", "If nobody says yes in time, the owner gets the case with the reason."],
+const SCREENS = [
+  ["/sandbox", "Sandbox"],
+  ["/console", "Owner’s console"],
+  ["/enquiries", "Enquiries"],
 ];
 
 export default function Landing() {
   return (
-    <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-      <header className="flex h-16 items-center">
-        <Wordmark />
+    <div className="bg-page">
+      <header className="sticky top-0 z-10 border-b border-border bg-page">
+        <div className="mx-auto flex h-14 max-w-landing items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex h-11 items-center rounded-control">
+            <Wordmark />
+          </Link>
+          <nav aria-label="Pages" className="flex text-sm text-muted">
+            <a href="#how" className="hidden h-11 items-center px-4 hover:text-foreground sm:flex">
+              How it works
+            </a>
+            {SCREENS.map(([to, name], index) => (
+              <Link key={to} href={to} className={`${index ? "hidden sm:flex" : "flex"} h-11 items-center px-4 last:pr-0 hover:text-foreground`}>
+                {name}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </header>
 
       <main>
-        <Hero />
-
-        <section className="border-t border-border py-12 lg:py-16">
-          <h2 className="text-2xl">How a shift gets refilled</h2>
-          <ol className="mt-8 grid gap-x-16 gap-y-6 lg:grid-cols-2">
-            {STEPS.map(([what, detail], index) => (
-              <li key={what} className="flex gap-4">
-                <span className="w-6 shrink-0 font-mono text-sm leading-7 text-muted tabular-nums">{index + 1}</span>
-                <p className="max-w-[52ch] text-base">
-                  <span className="font-medium">{what}</span> <span className="text-muted">{detail}</span>
-                </p>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <div className="mx-auto max-w-landing px-4 pb-16 sm:px-6 lg:px-8 lg:pb-24">
+          <Hero />
+        </div>
+        <Refill />
+        <Showcase />
       </main>
+
+      <footer className="mx-auto max-w-landing px-4 py-8 text-sm text-muted sm:px-6 lg:px-8">
+        Everyone here is invented, and so are the prices.
+      </footer>
     </div>
   );
 }

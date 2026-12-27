@@ -4,10 +4,9 @@ import { useRef, useState, type RefObject } from "react";
 import { ApiError, api, type ChatState, type Message, type Person } from "@/lib/api";
 import { stop } from "@/lib/cases";
 import { useNewestInView } from "@/lib/useNewestInView";
-import { grouped } from "@/lib/useSandbox";
 import { useReloadOn } from "@/lib/useTimeline";
 import { Button } from "./Button";
-import { Panel } from "./Panel";
+import { ChatHead, Composer } from "./ChatParts";
 import { Thread } from "./Thread";
 
 type Props = {
@@ -74,8 +73,7 @@ export function OwnerChat({ people, personId, onPick, signal, onChanged, compose
     }
   }
 
-  function send(event: React.FormEvent) {
-    event.preventDefault();
+  function send() {
     const text = draft.trim();
     if (!text) return;
     sendingAs.current ??= crypto.randomUUID();
@@ -84,92 +82,72 @@ export function OwnerChat({ people, personId, onPick, signal, onChanged, compose
   }
 
   return (
-    <Panel title="Chat" className="lg:col-start-3 lg:row-span-2 lg:row-start-1">
-      <div className="flex h-full min-h-80 flex-col">
-        <label className="flex flex-col gap-1 border-b border-border p-4 text-muted">
-          Chat with
-          <select
-            value={personId}
-            onChange={(event) => {
-              setMessages(null);
-              setProblem(null);
-              onPick(event.target.value);
-            }}
-            disabled={!people}
-            className="h-11 rounded-control border border-border bg-surface px-2 text-base text-foreground sm:h-9 sm:text-sm"
-          >
-            <option value="" disabled>
-              Choose a person
-            </option>
-            {grouped(people).map(([label, members]) => members.length === 0 ? null : (
-              <optgroup key={label} label={label}>
-                {members.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-
-        <div ref={thread} className="relative min-h-0 flex-1 overflow-y-auto p-4">
-          {!personId ? <p className="text-muted">Choose a person to read their chat with Kinshift.</p> : null}
-          {personId && messages?.length ? <Thread messages={messages} as="owner" name={name} held={Boolean(here?.held)} /> : null}
-          {personId && messages?.length === 0 ? <p className="text-muted">No messages with {name} yet.</p> : null}
-        </div>
-
+    <section className={`flex min-h-0 flex-col bg-surface ${personId ? "h-160 lg:h-auto" : ""}`}>
+      <h2 className="sr-only">Chat</h2>
+      <ChatHead
+        label="Chat with"
+        people={people}
+        chosen={personId}
+        nobody="Choose a person"
+        onPick={(next) => {
+          setMessages(null);
+          setProblem(null);
+          onPick(next);
+        }}
+      >
         {here ? (
-          <div className="flex flex-col gap-2 border-t border-border p-4">
-            <p className="text-muted">
-              {stop(here.held ? `You hold this chat. Kinshift is not answering ${name}` : `Kinshift is answering ${name}`)}
-            </p>
-            {here.can_write ? (
-              <form onSubmit={send}>
-                <label className="flex flex-col gap-1 text-muted">
-                  Message to {name}
-                  <span className="flex gap-2">
-                    <input
-                      ref={composer}
-                      value={draft}
-                      onChange={(event) => {
-                        setDraft(event.target.value);
-                        sendingAs.current = null; // a changed message is a new message
-                      }}
-                      maxLength={1000}
-                      className="h-11 min-w-0 flex-1 rounded-control border border-border bg-surface px-3 text-base text-foreground sm:h-9"
-                    />
-                    <Button type="submit" busy={busy === "send" && "Sending…"} disabled={!draft.trim() || busy !== null}>
-                      Send
-                    </Button>
-                  </span>
-                </label>
-              </form>
+          <p className="text-xs text-muted">
+            {stop(here.held ? `You hold this chat. Kinshift is not answering ${name}` : `Kinshift is answering ${name}`)}
+          </p>
+        ) : null}
+      </ChatHead>
+
+      <div ref={thread} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+        {!personId ? <p className="px-4 py-8 text-center text-muted">Choose a person to read their chat with Kinshift.</p> : null}
+        {personId && messages?.length ? (
+          <Thread key={personId} messages={messages} as="owner" name={name} held={Boolean(here?.held)} />
+        ) : null}
+        {personId && messages?.length === 0 ? <p className="px-4 pt-8 text-center text-muted">No messages with {name} yet.</p> : null}
+      </div>
+
+      {here ? (
+        <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
+          {here.can_write ? (
+            <Composer
+              label={`Message to ${name}`}
+              value={draft}
+              onChange={(text) => {
+                setDraft(text);
+                sendingAs.current = null; // a changed message is a new message
+              }}
+              onSend={send}
+              sending={busy !== null}
+              field={composer}
+            />
+          ) : null}
+          <div className="flex flex-wrap justify-center gap-2">
+            {here.can_take_over ? (
+              <Button busy={busy === "take" && "Taking over…"} disabled={busy !== null} onClick={() => run("take", () => api.takeOver(personId))}>
+                Take over the chat
+              </Button>
             ) : null}
-            <div className="flex flex-wrap gap-2">
-              {here.can_take_over ? (
-                <Button busy={busy === "take" && "Taking over…"} disabled={busy !== null} onClick={() => run("take", () => api.takeOver(personId))}>
-                  Take over the chat
-                </Button>
-              ) : null}
-              {here.held && here.case_id ? (
-                <Button
-                  busy={busy === "back" && "Handing back…"}
-                  disabled={busy !== null}
-                  onClick={() => run("back", () => api.act(here.case_id as string, "done"))}
-                >
-                  Hand back to Kinshift
-                </Button>
-              ) : null}
-            </div>
-            {problem ? (
-              <p role="alert" className="text-danger">
-                {problem}
-              </p>
+            {here.held && here.case_id ? (
+              <Button
+                busy={busy === "back" && "Handing back…"}
+                disabled={busy !== null}
+                onClick={() => run("back", () => api.act(here.case_id as string, "done"))}
+              >
+                Hand back to Kinshift
+              </Button>
             ) : null}
           </div>
-        ) : null}
-      </div>
-    </Panel>
+          {problem ? (
+            <p role="alert" className="text-danger">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

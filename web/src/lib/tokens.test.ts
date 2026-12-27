@@ -29,12 +29,9 @@ describe("values come from the tokens", () => {
   // Tailwind's square-bracket values bypass the scales. Each one allowed here
   // is a decision in DESIGN.md; a new one has to be added on purpose.
   const ALLOWED = [
-    /^max-w-\[(1200|1440)px\]$/, // the two page widths
     /^max-w-\[(\d+)ch\]$/, // line length, checked below
     /^max-w-\[80%\]$/, // a chat bubble's widest
-    /^max-h-\[32rem\]$/, // a sandbox panel on a phone, and a dialog's tallest
-    /^leading-\[1\.(05|1)\]$/, // headline line-height
-    /^scale-\[0\.98\]$/, // button press
+    /^max-h-\[32rem\]$/, // a dialog's tallest
     /^grid-(cols|rows)-\[[\d.a-z_(),]+\]$/, // column and row templates in fr and rem
   ];
 
@@ -92,9 +89,40 @@ const PAIRS: [text: string, background: string][] = [
   ...["foreground", "muted-foreground", "accent-text", "success", "danger", "warning"].flatMap(
     (text) => [[text, "background"], [text, "surface"]] as [string, string][],
   ),
+  ["foreground", "page"],
+  ["muted-foreground", "page"],
+  ["danger", "page"],
+  ["accent-text", "page"],
   ["foreground", "bubble"],
+  ["muted-foreground", "bubble"], // the send button, and a tab not chosen
+  ["foreground", "thumb"], // the chosen tab
+  ["foreground", "flash"], // a row that has just changed, while it is lit
+  ["muted-foreground", "flash"],
   ["accent-foreground", "accent"],
+  ["avatar-foreground", "avatar"],
+  ["foreground", "daylight"], // the day across the top of the sandbox
+  ["muted-foreground", "daylight"],
+  ["accent-text", "daylight"],
+  ["foreground", "night"],
+  ["muted-foreground", "night"],
+  ["accent-text", "night"],
+  ["deep-foreground", "deep"],
+  ["deep-muted", "deep"],
 ];
+
+// Seen in a screenshot: a list with data-live="" typed in lit every row on
+// opening the page. Whether its first load is over is useSettled's to say.
+describe("rows that were already there do not animate in", () => {
+  const lists = files.flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/<(?:ul|ol)\b[^>]*>/g)].map(([tag]) => ({ path, tag })).filter(({ tag }) => tag.includes("data-live")),
+  );
+  test("the search finds the lists that animate", () => {
+    expect(lists.length).toBeGreaterThan(3);
+  });
+  test.each(lists)("$path", ({ tag }) => {
+    expect(tag).not.toContain('data-live=""');
+  });
+});
 
 describe.each(["light", "dark"] as const)("text can be read in %s", (theme) => {
   const colours = tokens(theme);
@@ -104,7 +132,18 @@ describe.each(["light", "dark"] as const)("text can be read in %s", (theme) => {
   test.each(PAIRS)("%s on %s is at least 4.5 to 1", (text, background) => {
     expect(contrast(colours[text], colours[background])).toBeGreaterThanOrEqual(4.5);
   });
-  test("the phone's body stands apart from the page", () => {
-    expect(contrast(colours.device, colours.background)).toBeGreaterThanOrEqual(1.3);
+  // Seen in a screenshot: the green ring round a link was lost on the dark
+  // green band. A ring is not text, so it needs 3 to 1.
+  test.each([["accent-text", "page"], ["accent-text", "background"], ["accent-text", "surface"], ["accent-text", "bubble"], ["ring-bright", "deep"]])(
+    "a keyboard ring in %s can be seen on %s",
+    (ring, background) => expect(contrast(colours[ring], colours[background])).toBeGreaterThanOrEqual(3),
+  );
+  test("on the dark green the ring is the bright one", () => {
+    expect(readFileSync(TOKEN_FILE, "utf8")).toMatch(/\.on-deep :focus-visible \{\s*outline-color: var\(--ring-bright\)/);
+  });
+  // Its body is as dark as a dark page. The metal round it is what stands out.
+  test("the phone's frame stands apart from the page and from its own body", () => {
+    expect(contrast(colours.metal, colours.page)).toBeGreaterThanOrEqual(3);
+    expect(contrast(colours.metal, colours.device)).toBeGreaterThanOrEqual(3);
   });
 });

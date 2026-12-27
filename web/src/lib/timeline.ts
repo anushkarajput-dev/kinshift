@@ -162,3 +162,7 @@ export const dayOf = (iso: string) => day.format(new Date(iso));
 const dayAndMonth = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
 /** A calendar day: "Tue 6 Jan". */
 export const dateOf = (iso: string) => `${dayOf(iso)} ${dayAndMonth.format(new Date(iso))}`;
+
+const longDate = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
+/** A day as a phone's lock screen writes it: "Tuesday 6 January". */
+export const longDateOf = (iso: string) => longDate.format(new Date(iso)).replace(",", "");

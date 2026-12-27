@@ -1,17 +1,15 @@
 "use client";
 
-import Link from "next/link";
-import { useRef, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { CaseList } from "@/components/CaseList";
 import { CaseView } from "@/components/CaseView";
-import { Wordmark } from "@/components/Logo";
-import { NoSandbox, Screens } from "@/components/NoSandbox";
+import { NoSandbox } from "@/components/NoSandbox";
 import { OwnerChat } from "@/components/OwnerChat";
-import { Panel, Rows } from "@/components/Panel";
+import { NoDetail, OwnerScreen } from "@/components/OwnerScreen";
 import { ApiError, api, type Case, type CaseInFull } from "@/lib/api";
 import { actionsOf } from "@/lib/cases";
-import { dayOf, timeOf } from "@/lib/timeline";
+import { useAgencyClock } from "@/lib/useClock";
 import { useSandbox } from "@/lib/useSandbox";
 import { useReloadOn, useTimeline } from "@/lib/useTimeline";
 
@@ -21,6 +19,7 @@ import { useReloadOn, useTimeline } from "@/lib/useTimeline";
 export default function Console() {
   const { stage, live, me, people, reloadPeople, problem: startProblem, start } = useSandbox();
   const { events, expired } = useTimeline(live);
+  const now = useAgencyClock(me);
 
   const [open, setOpen] = useState<Case[] | null>(null);
   const [settled, setSettled] = useState<Case[] | null>(null);
@@ -37,6 +36,7 @@ export default function Console() {
   const [nudge, setNudge] = useState(0);
   const composer = useRef<HTMLInputElement>(null);
   const showing = useRef<string | null>(null);
+  const wasOpen = useRef(new Set<string>());
 
   const caseSignal = events.filter((event) => /^(case|owner|shift|offer)\./.test(event.type)).length;
   const chatSignal = events.filter((event) => /^(message|owner)\./.test(event.type)).length;
@@ -44,19 +44,30 @@ export default function Console() {
   useReloadOn(events.filter((event) => event.type === "enquiry.opened").length, reloadPeople, live);
 
   function pick(next: Case) {
+    if (showing.current !== next.id) setFound(null); // the one already open stays open
     showing.current = next.id;
     setPicked(next.id);
-    setFound(null);
     setProblem(null);
     if (next.person) setChatWith(next.person.id);
   }
 
   const loadLists = () =>
     Promise.all([api.cases("open"), api.cases("closed")]).then(
-      ([waiting, done]) => {
-        setOpen(waiting);
-        setSettled(done);
+      ([all, done]) => {
+        // The two lists are asked for separately, so a case settled in between
+        // is in both. It is settled.
+        const waiting = all.filter((one) => !done.some((other) => other.id === one.id));
+        const show = () => {
+          setOpen(waiting);
+          setSettled(done);
+        };
+        // One that changes list travels there, which takes a transition.
+        // Anything else is shown at once.
+        if (done.some((one) => wasOpen.current.has(one.id))) startTransition(show);
+        else show();
+        wasOpen.current = new Set(waiting.map((one) => one.id));
         setListProblem(null);
+        if (waiting.length) setDemo((now) => (now === "started" ? "idle" : now)); // it has arrived
         // Nothing chosen yet: open the newest case, so the first thing to
         // settle is already on screen.
         if (showing.current === null && waiting.length) pick(waiting[0]);
@@ -121,88 +132,91 @@ export default function Console() {
   // none on screen, it is the demo button.
   const caseHasAction = found !== null && actionsOf(found).length > 0;
   const demoButton = (
-    <Button kind={caseHasAction ? "secondary" : "primary"} onClick={hardCase} busy={demo === "busy" && "Cancelling…"}>
-      Cancel a hard-to-fill shift
-    </Button>
+    <div className="flex flex-col items-start gap-2">
+      <Button kind={caseHasAction ? "secondary" : "primary"} onClick={hardCase} busy={demo === "busy" && "Cancelling…"}>
+        Cancel a hard-to-fill shift
+      </Button>
+      {demoProblem ? (
+        <p role="alert" className="text-danger">
+          {demoProblem}
+        </p>
+      ) : null}
+    </div>
   );
 
   return (
-    <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pb-8 text-sm sm:px-6 lg:h-dvh lg:px-8 lg:pb-6">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
-        <Link href="/" className="flex h-11 items-center"><Wordmark /></Link>
-        <p className="text-muted">
-          <span className="font-medium text-foreground">{me?.agency}</span>
-          {me ? (
-            <>
-              {" "}
-              <span className="tabular-nums">
-                {dayOf(me.now)} {timeOf(me.now)}
-              </span>
-            </>
-          ) : null}
-        </p>
-        <div className="mr-auto">
-          <Screens on="console" />
-        </div>
-        {open?.length ? demoButton : null}
-        {demoProblem && open?.length ? (
-          <p role="alert" className="w-full text-danger">
-            {demoProblem}
-          </p>
-        ) : null}
-      </header>
-
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)] lg:grid-rows-[minmax(0,3fr)_minmax(0,2fr)]">
-        <h1 className="sr-only">Owner’s console: {me?.agency}</h1>
-
-        <CaseList
-          title="Waiting for you"
-          className="lg:col-start-1 lg:row-start-1"
-          cases={open}
-          now={me?.now ?? null}
-          selected={picked}
-          onPick={pick}
-          problem={listProblem}
-          onRetry={() => setNudge((n) => n + 1)}
-          empty={
-            <>
-              <p className="text-muted">
-                {demo === "started"
-                  ? "A shift was cancelled and caregivers are being asked. The first case arrives in a few seconds."
-                  : "Nothing is waiting. A case arrives when a shift cannot be filled, when a caregiver says yes with a condition, or when a message cannot be understood."}
-              </p>
-              {demo === "started" ? null : (
-                <>
-                  <div>{demoButton}</div>
-                  <p className="text-muted">
-                    The first caregiver asked will say yes with a condition and the rest will say no, so both kinds of
-                    case arrive here.
-                  </p>
-                </>
-              )}
-              {demoProblem ? (
-                <p role="alert" className="text-danger">
-                  {demoProblem}
+    <OwnerScreen
+      on="console"
+      me={me}
+      now={now}
+      name={`Owner’s console: ${me?.agency ?? ""}`}
+      waiting={
+        <>
+          <CaseList
+            title="Waiting for you"
+            size="large"
+            cases={open}
+            now={now}
+            selected={picked}
+            onPick={pick}
+            problem={listProblem}
+            onRetry={() => setNudge((n) => n + 1)}
+            empty={
+              <>
+                <p className="text-base text-muted">
+                  {demo === "started"
+                    ? "A shift was cancelled and caregivers are being asked. The first case arrives in a few seconds."
+                    : "Nothing is waiting. A case arrives when a shift cannot be filled, when a caregiver says yes with a condition, or when a message cannot be understood."}
                 </p>
-              ) : null}
-            </>
-          }
-        />
-
-        <Panel title="Case" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {picked === null ? (
-            <p className="p-4 text-muted">Pick a case from the list to see what happened and what you can do.</p>
-          ) : found ? (
-            <CaseView key={found.id} found={found} now={me?.now ?? found.opened_at} busy={busy} problem={problem} onAct={act} />
-          ) : problem ? (
-            <p role="alert" className="p-4 text-danger">
-              {problem}
-            </p>
-          ) : (
-            <Rows count={6} />
-          )}
-        </Panel>
-
+                {demo === "started" ? null : (
+                  <>
+                    {demoButton}
+                    <p className="text-muted">
+                      The first caregiver asked will say yes with a condition and the rest will say no, so both kinds of
+                      case arrive here.
+                    </p>
+                  </>
+                )}
+              </>
+            }
+          />
+          {open?.length ? demoButton : null}
+        </>
+      }
+      over={
+        <>
+          <CaseList
+            title="Settled"
+            // Both lists load together. When that failed, the panel above says
+            // so; this one must not look as if it were still loading.
+            cases={settled ?? (listProblem ? [] : null)}
+            now={now}
+            selected={picked}
+            onPick={pick}
+            empty={
+              <p className="text-muted">
+                {settled
+                  ? "Nothing settled yet. A case moves here when you act on it or it is no longer needed."
+                  : "This list was not loaded."}
+              </p>
+            }
+          />
+          <p className="mt-auto px-1 text-xs text-muted">
+            Everyone here is invented. In a sandbox you are the owner, so there is no sign-in.
+          </p>
+        </>
+      }
+      detailName="Case"
+      detail={
+        picked !== null && found ? (
+          <CaseView key={found.id} found={found} now={now ?? found.opened_at} busy={busy} problem={problem} onAct={act} />
+        ) : (
+          <NoDetail picked={picked !== null} problem={problem}>
+            Pick a case from the list to see what happened and what you can do.
+          </NoDetail>
+        )
+      }
+      chat={
         <OwnerChat
           people={people}
           personId={chatWith}
@@ -211,27 +225,7 @@ export default function Console() {
           onChanged={() => setNudge((n) => n + 1)}
           composer={composer}
         />
-
-        <CaseList
-          title="Settled"
-          className="lg:col-start-1 lg:row-start-2"
-          // Both lists load together. When that failed, the panel above says
-          // so; this one must not look as if it were still loading.
-          cases={settled ?? (listProblem ? [] : null)}
-          now={me?.now ?? null}
-          selected={picked}
-          onPick={pick}
-          empty={
-            <p className="text-muted">
-              {settled
-                ? "Nothing settled yet. A case moves here when you act on it or it is no longer needed."
-                : "This list was not loaded."}
-            </p>
-          }
-        />
-      </main>
-
-      <p className="text-xs text-muted">Everyone here is invented. In a sandbox you are the owner, so there is no sign-in.</p>
-    </div>
+      }
+    />
   );
 }

@@ -106,11 +106,13 @@ for (const view of views) {
 
     await page.locator('[data-action="assign"]').click();
     await page.getByRole("dialog").getByRole("radio").first().waitFor();
+    await page.waitForTimeout(600); // it springs up
     await shot("assign");
     await page.keyboard.press("Escape");
 
     await page.locator('[data-action="close-unfilled"]').click();
     await page.getByRole("alertdialog").waitFor();
+    await page.waitForTimeout(600); // it springs up
     await shot("close");
     await page.getByRole("button", { name: "Keep it open" }).click();
 

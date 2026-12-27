@@ -25,7 +25,8 @@ for (const [view, viewport, colorScheme] of VIEWS) {
     await page.route("**/api/sandbox", refuse(429, "You have started several sandboxes in a few minutes. Try again shortly."));
     await page.goto(BASE + "/");
     await page.getByRole("button", { name: "Cancel the next shift" }).click();
-    await page.getByRole("alert").waitFor();
+    await page.getByText(/^You have started several sandboxes/).waitFor();
+    await page.waitForTimeout(1200); // the headline has arrived
     await shot("landing-refused");
     await done();
   }
@@ -34,7 +35,9 @@ for (const [view, viewport, colorScheme] of VIEWS) {
     await page.goto(BASE + "/");
     await page.route("**/api/**", (route) => route.abort());
     await page.getByRole("button", { name: "Cancel the next shift" }).click();
-    await page.getByRole("alert").waitFor();
+    // Not "any alert": the page's route announcer is one, and is always there.
+    await page.locator('p[role="alert"]').waitFor();
+    await page.waitForTimeout(1200);
     await shot("landing-unreachable");
     await done();
   }
@@ -53,7 +56,7 @@ for (const [view, viewport, colorScheme] of VIEWS) {
     await page.waitForTimeout(4000);
     await page.route("**/api/demo/cancel", refuse(409, "No scheduled shift is left to cancel."));
     await page.getByRole("button", { name: "A caregiver cancels" }).click();
-    await page.getByRole("alert").first().waitFor();
+    await page.getByText("No scheduled shift is left to cancel.").waitFor();
     await shot("sandbox-long-and-refused");
     await page.unroute("**/api/demo/cancel");
     await page.route("**/api/shifts", refuse(500, "Internal Server Error"));

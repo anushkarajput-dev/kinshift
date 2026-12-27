@@ -4,10 +4,16 @@ import { useState } from "react";
 import type { CaseInFull } from "@/lib/api";
 import { actionsOf, ago, hintOf, kindOf, titleOf, whoOf, type Offered } from "@/lib/cases";
 import { dayOf, statusOf, timeOf } from "@/lib/timeline";
+import { ringsOf } from "@/lib/story";
+import { useSettled } from "@/lib/useSettled";
+import { Avatar } from "./Avatar";
 import { Button } from "./Button";
 import { ChoiceDialog, ConfirmDialog } from "./Dialog";
+import { Facts, type Fact } from "./Facts";
+import { Group } from "./Panel";
+import { Pair } from "./Pair";
 import { ToneLabel } from "./StatusLabel";
-import { Steps } from "./Timeline";
+import { ShortSteps } from "./Timeline";
 
 type Props = {
   found: CaseInFull;
@@ -31,12 +37,40 @@ export function CaseView({ found, now, busy, problem, onAct }: Props) {
   const press = (action: Offered) => (action.asks ? setAsking(action.asks) : onAct(action.action));
   const rounds = new Set(found.asked.map((offer) => offer.search)).size;
   const settled = found.status === "closed";
+  const live = useSettled();
+  const { shift } = found;
+  const facts: (Fact | null)[] = [
+    settled ? { label: "Was", value: `${kindOf(found).label}: ${whoOf(found)}` } : null,
+    shift
+      ? {
+          label: "Shift",
+          value: `${dayOf(shift.starts_at)} ${timeOf(shift.starts_at)} to ${timeOf(shift.ends_at)}, ${shift.client}${shift.area ? `, ${shift.area}` : ""}`,
+        }
+      : null,
+    shift
+      ? {
+          label: "Status",
+          watch: `${shift.status}:${shift.caregiver}`,
+          value: (
+            <>
+              <ToneLabel {...statusOf({ status: shift.status, reminded: false })} />
+              {shift.caregiver ? `, ${shift.caregiver}` : ""}
+            </>
+          ),
+        }
+      : null,
+    { label: "Reason", value: found.reason },
+    { label: "Opened", value: ago(found.opened_at, now) },
+    settled && found.closed_at ? { label: "Settled", value: ago(found.closed_at, now) } : null,
+  ];
 
   return (
-    <article className="flex flex-col gap-4 p-4">
-      <header className="flex flex-col gap-1">
+    <article className="flex flex-col gap-6" data-live={live}>
+      <header className="flex flex-col gap-3">
+        {shift ? <Pair state={ringsOf(shift)} family={shift.client} caregiver={shift.caregiver} className="w-36" /> : null}
+        {!shift && found.person ? <Avatar name={found.person.name} size="large" /> : null}
         {settled ? <ToneLabel label="Settled" tone="neutral" /> : <ToneLabel {...kindOf(found)} />}
-        <h3 className="text-lg">{titleOf(found)}</h3>
+        <h3 className="title text-3xl leading-tight">{titleOf(found)}</h3>
       </header>
 
       {problem ? (
@@ -45,50 +79,17 @@ export function CaseView({ found, now, busy, problem, onAct }: Props) {
         </p>
       ) : null}
 
-      <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1">
-        {settled ? (
-          <>
-            <dt className="text-muted">Was</dt>
-            <dd>
-              {kindOf(found).label}: {whoOf(found)}
-            </dd>
-          </>
-        ) : null}
-        {found.shift ? (
-          <>
-            <dt className="text-muted">Shift</dt>
-            <dd>
-              <span className="tabular-nums">
-                {dayOf(found.shift.starts_at)} {timeOf(found.shift.starts_at)} to {timeOf(found.shift.ends_at)}
-              </span>
-              , {found.shift.client}
-              {found.shift.area ? `, ${found.shift.area}` : ""}
-            </dd>
-            <dt className="text-muted">Status</dt>
-            <dd>
-              <ToneLabel {...statusOf({ status: found.shift.status, reminded: false })} />
-              {found.shift.caregiver ? `, ${found.shift.caregiver}` : ""}
-            </dd>
-          </>
-        ) : null}
-        <dt className="text-muted">Reason</dt>
-        <dd>{found.reason}</dd>
-        <dt className="text-muted">Opened</dt>
-        <dd className="tabular-nums">{ago(found.opened_at, now)}</dd>
-        {settled && found.closed_at ? (
-          <>
-            <dt className="text-muted">Settled</dt>
-            <dd className="tabular-nums">{ago(found.closed_at, now)}</dd>
-          </>
-        ) : null}
-      </dl>
-
       {found.words.length ? (
-        <figure className="flex flex-col gap-1">
-          <figcaption className="text-muted">{found.person?.name ?? "They"} wrote</figcaption>
+        <figure className="flex flex-col items-start gap-1">
+          <figcaption className="px-3 text-xs text-muted">{found.person?.name ?? "They"} wrote</figcaption>
           {found.words.map((words, index) => (
-            <blockquote key={index} className="wrap-anywhere">
-              “{words}”
+            <blockquote
+              key={index}
+              className={`bubble on-page left fill-other max-w-[80%] rounded-bubble px-4 py-2 text-base leading-snug wrap-anywhere ${
+                index === found.words.length - 1 ? "tail" : ""
+              }`}
+            >
+              {words}
             </blockquote>
           ))}
         </figure>
@@ -114,32 +115,34 @@ export function CaseView({ found, now, busy, problem, onAct }: Props) {
         </div>
       ) : null}
 
+      <Facts facts={facts.filter((fact) => fact !== null)} />
+
       {found.asked.length ? (
-        <section className="flex flex-col gap-1">
-          <h4 className="font-medium">Who was asked</h4>
-          <ul>
-            {found.asked.map((offer) => (
-              <li
-                key={`${offer.id}:${offer.search}`}
-                className="grid grid-cols-[1fr_auto] gap-x-3 border-b border-border py-2 last:border-b-0"
-              >
-                <span className="min-w-0 truncate">
-                  {offer.name}{" "}
-                  <span className="text-muted tabular-nums">
-                    {rounds > 1 ? `search ${offer.search}, wave ${offer.wave}` : `wave ${offer.wave}`}
+        <section className="flex flex-col gap-2">
+          <h4 className="px-1 text-base">Who was asked</h4>
+          <Group>
+            <ul className="divide-y divide-border">
+              {found.asked.map((offer) => (
+                <li key={`${offer.id}:${offer.search}`} className="flex min-h-12 items-center gap-3 px-4 py-2">
+                  <Avatar name={offer.name} size="small" />
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate text-base leading-tight">{offer.name}</span>{" "}
+                    <span className="block text-xs text-muted tabular-nums">
+                      {rounds > 1 ? `search ${offer.search}, wave ${offer.wave}` : `wave ${offer.wave}`}
+                    </span>
                   </span>
-                </span>
-                <span className="text-right">{offer.said}</span>
-              </li>
-            ))}
-          </ul>
+                  <span className="text-right">{offer.said}</span>
+                </li>
+              ))}
+            </ul>
+          </Group>
         </section>
       ) : null}
 
       {found.trail.length ? (
-        <section className="flex flex-col gap-1">
-          <h4 className="font-medium">What happened, newest first</h4>
-          <Steps events={found.trail} flush />
+        <section className="flex flex-col gap-2">
+          <h4 className="px-1 text-base">What happened, newest first</h4>
+          <ShortSteps key={found.id} events={found.trail} />
         </section>
       ) : null}
 
@@ -150,18 +153,18 @@ export function CaseView({ found, now, busy, problem, onAct }: Props) {
         description="They are booked at once and told by message; the family is told who is coming."
       >
         {/* Not a fieldset: a fieldset will not shrink and scroll inside the dialog. */}
-        <div role="radiogroup" aria-label="Caregivers, the most suitable first" className="relative min-h-0 flex-1 overflow-y-auto border-y border-border">
+        <div role="radiogroup" aria-label="Caregivers, the most suitable first" className="relative -mx-6 min-h-0 flex-1 overflow-y-auto border-y border-border px-6">
           {found.caregivers.map((caregiver, index) => (
             <div key={caregiver.id}>
               {/* The API sends the list grouped; a heading marks where each group starts. */}
               {caregiver.standing !== found.caregivers[index - 1]?.standing ? (
-                <p className="pt-3 pb-1 font-medium">{caregiver.standing}</p>
+                <p className="pt-4 pb-1 font-semibold">{caregiver.standing}</p>
               ) : null}
-              <label className="flex min-h-11 items-start gap-3 border-b border-border py-2">
+              <label className="flex min-h-11 items-center gap-3 border-b border-border py-2">
                 <input
                   type="radio"
                   name="caregiver"
-                  className="mt-1"
+                  className="size-5 shrink-0"
                   value={caregiver.id}
                   checked={choice === caregiver.id}
                   disabled={!caregiver.can_assign}

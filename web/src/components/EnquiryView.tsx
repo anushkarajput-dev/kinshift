@@ -6,10 +6,13 @@ import { ago, type Offered } from "@/lib/cases";
 import {
   callbackOf, closingQuestionOf, enquiryActionsOf, enquiryHintOf, enquiryTitleOf, factsOf, stageOf,
 } from "@/lib/enquiries";
+import { useSettled } from "@/lib/useSettled";
+import { Avatar } from "./Avatar";
 import { Button } from "./Button";
 import { ConfirmDialog } from "./Dialog";
+import { Facts, type Fact } from "./Facts";
 import { ToneLabel } from "./StatusLabel";
-import { Steps } from "./Timeline";
+import { ShortSteps } from "./Timeline";
 
 type Props = {
   found: EnquiryInFull;
@@ -34,13 +37,35 @@ export function EnquiryView({ found, now, busy, problem, onAct }: Props) {
   const closed = found.stage === "closed";
   // "Yet" is a promise that more is coming. A closed enquiry makes none.
   const yet = closed ? "" : " yet";
+  const live = useSettled();
+  const facts: (Fact | null)[] = [
+    closed ? { label: "Was", value: `${found.person.name}’s enquiry` } : null,
+    found.handed_over_because ? { label: "Reason", value: found.handed_over_because } : null,
+    ...factsOf(found).map(({ label, value }) => ({
+      label, watch: value, value: value ?? `Not known${yet}`, missing: !value,
+    })),
+    {
+      label: "Price told",
+      watch: found.price?.line ?? null,
+      value: found.price ? `${found.price.line}, from the rate card` : `Not told${yet}`,
+      missing: !found.price,
+    },
+    { label: "Callback", watch: callback, value: callback ?? `Not booked${yet}`, missing: !callback },
+    { label: "Opened", value: ago(found.opened_at, now) },
+    closed && found.closed_at ? { label: "Closed", value: ago(found.closed_at, now) } : null,
+  ];
   const question = closingQuestionOf(found, asking?.action ?? "won");
 
   return (
-    <article className="flex flex-col gap-4 p-4">
-      <header className="flex flex-col gap-1">
-        <ToneLabel {...stageOf(found)} />
-        <h3 className="text-lg">{enquiryTitleOf(found)}</h3>
+    <article className="flex flex-col gap-6" data-live={live}>
+      <header className="flex flex-col gap-3">
+        <Avatar name={found.person.name} size="large" />
+        <span className="overflow-hidden">
+          <span key={found.stage} className="roll">
+            <ToneLabel {...stageOf(found)} />
+          </span>
+        </span>
+        <h3 className="title text-3xl leading-tight">{enquiryTitleOf(found)}</h3>
       </header>
 
       {problem ? (
@@ -48,51 +73,6 @@ export function EnquiryView({ found, now, busy, problem, onAct }: Props) {
           {problem}
         </p>
       ) : null}
-
-      <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1">
-        {closed ? (
-          <>
-            <dt className="text-muted">Was</dt>
-            <dd className="wrap-anywhere">{found.person.name}’s enquiry</dd>
-          </>
-        ) : null}
-        {found.handed_over_because ? (
-          <>
-            <dt className="text-muted">Reason</dt>
-            <dd>{found.handed_over_because}</dd>
-          </>
-        ) : null}
-        {factsOf(found).map((fact) => (
-          <div key={fact.label} className="contents">
-            <dt className="text-muted">{fact.label}</dt>
-            {fact.value ? (
-              <dd className="wrap-anywhere">{fact.value}</dd>
-            ) : (
-              <dd className="text-muted">Not known{yet}</dd>
-            )}
-          </div>
-        ))}
-        <dt className="text-muted">Price told</dt>
-        {found.price ? (
-          <dd className="text-pretty tabular-nums">{found.price.line}, from the rate card</dd>
-        ) : (
-          <dd className="text-muted">Not told{yet}</dd>
-        )}
-        <dt className="text-muted">Callback</dt>
-        {callback ? (
-          <dd className="tabular-nums">{callback}</dd>
-        ) : (
-          <dd className="text-muted">Not booked{yet}</dd>
-        )}
-        <dt className="text-muted">Opened</dt>
-        <dd className="tabular-nums">{ago(found.opened_at, now)}</dd>
-        {closed && found.closed_at ? (
-          <>
-            <dt className="text-muted">Closed</dt>
-            <dd className="tabular-nums">{ago(found.closed_at, now)}</dd>
-          </>
-        ) : null}
-      </dl>
 
       {offered.length ? (
         <div className="flex flex-col gap-2">
@@ -114,10 +94,12 @@ export function EnquiryView({ found, now, busy, problem, onAct }: Props) {
         </div>
       ) : null}
 
+      <Facts facts={facts.filter((fact) => fact !== null)} />
+
       {found.trail.length ? (
-        <section className="flex flex-col gap-1">
-          <h4 className="font-medium">What happened, newest first</h4>
-          <Steps events={found.trail} flush />
+        <section className="flex flex-col gap-2">
+          <h4 className="px-1 text-base">What happened, newest first</h4>
+          <ShortSteps key={found.id} events={found.trail} />
         </section>
       ) : null}
 

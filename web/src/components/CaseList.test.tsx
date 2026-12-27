@@ -17,7 +17,7 @@ describe("a list that could not be loaded", () => {
     expect(markup).toContain('role="alert"');
     expect(markup).toContain("Something went wrong on our side. Try again.");
     expect(markup).toMatch(/<button[^>]*>.*Try again.*<\/button>/);
-    expect(markup).not.toContain("bg-bubble"); // not the grey loading rows
+    expect(markup).not.toContain('aria-hidden="true"'); // not the grey loading rows
   });
 
   test("keeps the rows it already had", () => {

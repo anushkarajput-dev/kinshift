@@ -27,9 +27,9 @@ function useFocusBack() {
   };
 }
 
-const SCRIM = "fixed inset-0 bg-scrim/50";
+const SCRIM = "scrim fixed inset-0 z-20 bg-scrim/50";
 const PANEL =
-  "fixed inset-x-4 top-1/2 mx-auto flex max-h-[32rem] max-w-[48ch] -translate-y-1/2 flex-col gap-4 rounded-panel border border-border bg-surface p-6 text-sm";
+  "sheet fixed z-20 mx-auto flex max-h-[32rem] max-w-[48ch] flex-col gap-4 bg-surface p-6 text-sm shadow-lift";
 
 type Shared = { open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string };
 
@@ -41,7 +41,7 @@ export function ChoiceDialog({ open, onOpenChange, title, description, children 
       <Dialog.Portal>
         <Dialog.Overlay className={SCRIM} />
         <Dialog.Content className={PANEL} {...focus}>
-          <Dialog.Title className="text-lg">{title}</Dialog.Title>
+          <Dialog.Title className="title text-xl">{title}</Dialog.Title>
           <Dialog.Description className="text-muted">{description}</Dialog.Description>
           {children}
         </Dialog.Content>
@@ -61,7 +61,7 @@ export function ConfirmDialog({
       <AlertDialog.Portal>
         <AlertDialog.Overlay className={SCRIM} />
         <AlertDialog.Content className={PANEL} {...focus}>
-          <AlertDialog.Title className="text-lg">{title}</AlertDialog.Title>
+          <AlertDialog.Title className="title text-xl">{title}</AlertDialog.Title>
           <AlertDialog.Description className="text-muted">{description}</AlertDialog.Description>
           <div className="flex flex-wrap gap-2">
             <AlertDialog.Action asChild>

@@ -13,16 +13,24 @@ export function grouped(people: Person[] | null) {
   ] as const;
 }
 
+// What was last known, kept while the visitor goes from screen to screen, so
+// the next one opens as it was left and not with "Looking for your sandbox…".
+// The API is still asked every time, and its answer replaces this.
+let known: { me: Me | null; people: Person[] | null } = { me: null, people: null };
+
 export type Stage = "checking" | "none" | "starting" | "live";
 
 /** The visitor's sandbox: whether there is one, its agency and clock, and the
  *  people in it. Both the sandbox screen and the owner's console start here. */
 export function useSandbox() {
-  const [stage, setStage] = useState<Stage>("checking");
+  const [stage, setStage] = useState<Stage>(known.me ? "live" : "checking");
   const [problem, setProblem] = useState<string | null>(null);
-  const [me, setMe] = useState<Me | null>(null);
-  const [people, setPeople] = useState<Person[] | null>(null);
+  const [me, setMe] = useState<Me | null>(known.me);
+  const [people, setPeople] = useState<Person[] | null>(known.people);
   const live = stage === "live";
+  useEffect(() => {
+    known = live ? { me, people } : { me: null, people: null };
+  }, [live, me, people]);
 
   // Caregivers and families are there from the start. New families arrive
   // while the page is open, so a screen calls this again when one may have.

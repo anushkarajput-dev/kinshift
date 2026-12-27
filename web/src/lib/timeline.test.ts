@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe as suite, expect, test } from "vitest";
+import { describe as suite, expect, test, vi } from "vitest";
 import { describe, isDelivery, knownEventTypes, knownStatuses, statusOf, timeOf } from "./timeline";
 
 const event = (type: string, extra: object = {}) => ({
@@ -123,4 +123,16 @@ test("only delivery bookkeeping is left out of the short timeline", () => {
 
 test("times are shown on the agency's clock, not the visitor's", () => {
   expect(timeOf("2026-01-05T14:30:00+00:00")).toMatch(/8:00\s?pm/i);
+});
+
+// Newer language data (CLDR 49) writes "PM" for India's English, and which data
+// a browser has is not ours to choose. The app writes "pm", as Kinshift does.
+test("a time is written with a lowercase am or pm, whatever the browser writes", () => {
+  const formatter: { format: unknown } = Intl.DateTimeFormat.prototype;
+  const written = vi.spyOn(formatter, "format", "get").mockReturnValue(() => "8:00 PM");
+  try {
+    expect(timeOf("2026-12-24T14:30:00Z")).toBe("8:00 pm");
+  } finally {
+    written.mockRestore();
+  }
 });

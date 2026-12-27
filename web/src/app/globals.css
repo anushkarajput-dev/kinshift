@@ -3,39 +3,78 @@
 /* Every colour in the app is one of these tokens (DESIGN.md). This is the only
    file where a raw colour value may appear. */
 :root {
-  --background: #f7f8f3;
+  --page: #ffffff;
+  --background: #f2f4f1;
   --surface: #ffffff;
-  --foreground: #1a1c16;
-  --muted-foreground: #5b5f52;
-  --border: #e3e5db;
-  --accent: #c8ee3a;
-  --accent-foreground: #1a1c16;
-  --accent-text: #4f6b00;
-  --success: #1e7a3c;
-  --danger: #b42318;
-  --warning: #8a5a00;
-  --device: #1a1c16;
-  --bubble: #e9eae3;
-  --scrim: #1a1c16;
+  --foreground: #131613;
+  --muted-foreground: #5a6059;
+  --border: #dce0da;
+  --bubble: #e6e9e4;
+  --accent: #12803a;
+  --accent-foreground: #ffffff;
+  --accent-text: #0f7434;
+  --marigold: #ffb81c;
+  --flash: #fff0c7;
+  --deep: #0a3a20;
+  --deep-foreground: #edf7ee;
+  --deep-muted: #a9cdb3;
+  --deep-line: #1f5a38;
+  --ring-bright: #30d158;
+  --thumb: #ffffff;
+  --knob: #ffffff;
+  --avatar: #666d65;
+  --avatar-foreground: #ffffff;
+  --success: #0f7434;
+  --danger: #bf271b;
+  --warning: #855500;
+  --device: #0b0c0b;
+  --metal: #8f9491;
+  --scrim: #0c0f0c;
+  --daylight: #f2f4f1;
+  --night: #e1e5df;
+
+  /* Motion. Two curves: a computed spring with one small overshoot (damping
+     0.62), and a glide with next to none (0.82). Four lengths. */
+  --spring: linear(0, 0.071, 0.234, 0.432, 0.625, 0.79, 0.916, 1.003, 1.055, 1.079, 1.083, 1.075, 1.06, 1.043, 1.028, 1.015, 1.005, 0.998, 0.995, 0.993, 0.993, 0.994, 0.995, 0.997, 1);
+  --glide: linear(0, 0.065, 0.209, 0.376, 0.536, 0.673, 0.782, 0.864, 0.922, 0.961, 0.986, 1.001, 1.008, 1.011, 1.011, 1.01, 1.008, 1.006, 1.004, 1.003, 1);
+  --press: 120ms;
+  --small: 240ms;
+  --move: 480ms;
+  --scene: 800ms;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #121310;
-    --surface: #1c1e18;
-    --foreground: #ecede6;
-    --muted-foreground: #a3a796;
-    --border: #2e3127;
-    --accent: #c8ee3a;
-    --accent-foreground: #1a1c16;
-    --accent-text: #c8ee3a;
-    --success: #4bd98f;
-    --danger: #ff6b5e;
-    --warning: #ffb340;
-    --device: #34372c;
-    --bubble: #2e3127;
+    --page: #0b0d0b;
+    --background: #0b0d0b;
+    --surface: #191c19;
+    --foreground: #f1f4f0;
+    --muted-foreground: #a1a79f;
+    --border: #2d312c;
+    --bubble: #2a2e29;
+    --accent: #30d158;
+    --accent-foreground: #04210e;
+    --accent-text: #45dc6b;
+    --marigold: #ffc340;
+    --flash: #3a3012;
+    --deep: #08301a;
+    --deep-foreground: #edf7ee;
+    --deep-muted: #a9cdb3;
+    --deep-line: #1c5232;
+    --ring-bright: #30d158;
+    --thumb: #4a5049;
+    --knob: #f1f4f0;
+    --avatar: #5c625b;
+    --avatar-foreground: #ffffff;
+    --success: #45dc6b;
+    --danger: #ff7a6c;
+    --warning: #ffb84a;
+    --device: #000000;
+    --metal: #8f9491;
     --scrim: #000000;
+    --daylight: #191c19;
+    --night: #0b0d0b;
     color-scheme: dark;
   }
 }
@@ -47,60 +86,48 @@
   --radius-*: initial;
   --shadow-*: initial;
 
+  --color-page: var(--page);
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted-foreground);
   --color-border: var(--border);
+  --color-bubble: var(--bubble);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-text: var(--accent-text);
+  --color-marigold: var(--marigold);
+  --color-flash: var(--flash);
+  --color-deep: var(--deep);
+  --color-deep-foreground: var(--deep-foreground);
+  --color-deep-muted: var(--deep-muted);
+  --color-deep-line: var(--deep-line);
+  --color-thumb: var(--thumb);
+  --color-avatar: var(--avatar);
+  --color-avatar-foreground: var(--avatar-foreground);
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
-  --color-device: var(--device);
-  --color-bubble: var(--bubble);
   --color-scrim: var(--scrim);
+  --color-daylight: var(--daylight);
 
-  --radius-control: 6px;
-  --radius-panel: 10px;
-  --radius-bubble: 18px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-tile: 28px;
+  --radius-bubble: 20px;
   --radius-pill: 9999px;
 
+  /* Only for things that really are above the page (DESIGN.md, "Shadow"). */
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.16);
+  --shadow-lift: 0 24px 64px -16px rgb(0 0 0 / 0.4);
+
+  /* The landing page: wide enough for a headline on each side of the phone. */
+  --container-landing: 88rem;
+
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --animate-arrive: arrive 200ms cubic-bezier(0.23, 1, 0.32, 1);
-  @keyframes arrive {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-  }
-}
-
-/* The phone on the landing page. Its size and radii are the one place that is
-   off the spacing and radius scales: it is a picture of a device (DESIGN.md). */
-.device {
-  width: 22.5rem;
-  max-width: 100%;
-  padding: 10px;
-  border-radius: 44px;
-  background: var(--device);
-}
-
-.device-column {
-  width: 22.5rem;
-  max-width: 100%;
-}
-
-.device-screen {
-  display: flex;
-  flex-direction: column;
-  height: 40rem;
-  overflow: hidden;
-  border-radius: 34px;
-  background: var(--surface);
+  --ease-spring: var(--spring);
+  --ease-glide: var(--glide);
 }
 
 body {
@@ -114,9 +141,19 @@ body {
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+/* One large title per region, the way iOS sets one. */
+.title {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  /* A tight title closes the space after a full stop: "Umesh Z.has". */
+  word-spacing: 0.04em;
 }
 
 :focus-visible {
@@ -124,20 +161,860 @@ h3 {
   outline-offset: 2px;
 }
 
-/* A row that fills a scrolling panel: a ring outside it would be cut off. On
-   the selected (lime) row the ring is the text colour, so it can be seen. */
+.on-deep :focus-visible {
+  outline-color: var(--ring-bright);
+}
+
+/* A row that fills a scrolling list: a ring outside it would be cut off. On
+   the selected row the ring is the text colour, so it can be seen. */
 .ring-inside:focus-visible {
-  outline-offset: -2px;
+  outline-offset: -3px;
 }
 
 .ring-inside[aria-current="true"]:focus-visible {
   outline-color: var(--accent-foreground);
 }
 
+/* The name at the top of a chat is a native select laid over the words, so
+   the ring goes round what the visitor sees. */
+.picker:has(select:focus-visible),
+.field:has(input:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- arrivals
+   A list animates what arrives after it has loaded, never what was there.
+   `data-live` goes on once the first load has settled (useSettled), and
+   @starting-style applies only to an element that is new on the page. */
+.arrivals > li {
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+}
+
+.arrivals > li > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.arrivals[data-live] > li {
+  transition:
+    grid-template-rows var(--move) var(--glide),
+    opacity var(--move) ease-out;
+
+  @starting-style {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* A row that is travelling here from another list does not also fade in. */
+:root:active-view-transition .arrivals > li {
+  transition: none;
+}
+
+/* On a phone the page scrolls, not the list, so a long one starts short. */
+@media (max-width: 63.99rem) {
+  .steps-short .arrivals > li:nth-child(n + 9) {
+    display: none;
+  }
+}
+
+/* Behind a row that has just changed: lit, then gone. Keyed on what changed. */
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--flash);
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-live] .flash {
+  transition: opacity 1200ms ease-in 400ms;
+
+  @starting-style {
+    opacity: 1;
+  }
+}
+
+/* A word, or one digit of a clock, that has just changed rolls over. */
+.roll {
+  display: inline-block;
+}
+
+[data-live] .roll {
+  transition:
+    translate var(--move) var(--spring),
+    opacity var(--small) ease-out;
+
+  @starting-style {
+    translate: 0 0.7em;
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------- the rings */
+.pair {
+  --ring: var(--accent);
+  overflow: visible;
+}
+
+.on-deep .pair,
+.pair.on-deep {
+  --ring: var(--ring-bright);
+}
+
+.pair-b,
+.pair-family {
+  transition: transform var(--scene) var(--spring);
+}
+
+/* Linked, the initials keep out of the overlap. Alone, they sit in the middle. */
+.pair:not([data-state="linked"]) .pair-family {
+  transform: translateX(10px);
+}
+
+.pair-solid,
+.pair-dashed,
+.pair-inside {
+  transition: opacity var(--move) ease-out;
+}
+
+.pair:not([data-state="linked"]) .pair-b {
+  transform: translateX(38px);
+}
+
+.pair:not([data-state="linked"]) .pair-solid,
+.pair:not([data-state="linked"]) .pair-inside,
+.pair[data-state="linked"] .pair-dashed {
+  opacity: 0;
+}
+
+.pair-dashed {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pair[data-state="looking"] .pair-dashed {
+  animation: turn 9s linear infinite;
+}
+
+.pair[data-state="looking"] .pair-b {
+  animation: look 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes look {
+  from {
+    transform: translateX(32px);
+  }
+  to {
+    transform: translateX(48px);
+  }
+}
+
+/* --------------------------------------------------------------- bubbles
+   `--fill` is the bubble's colour, `--behind` the colour it lies on, and
+   `--u` the size of the tail's drawing unit. */
+.bubble {
+  --u: 1px;
+  --behind: var(--surface);
+  position: relative;
+  isolation: isolate;
+  background: var(--fill);
+}
+
+.fill-own {
+  --fill: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.fill-other {
+  --fill: var(--bubble);
+}
+
+.on-page {
+  --behind: var(--background);
+}
+
+.tail::before,
+.tail::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  z-index: -1;
+  height: calc(18 * var(--u));
+}
+
+.tail::before {
+  width: calc(20 * var(--u));
+  background: var(--fill);
+}
+
+.tail::after {
+  width: calc(10 * var(--u));
+  background: var(--behind);
+}
+
+.tail.left::before {
+  left: calc(-6 * var(--u));
+  border-bottom-right-radius: calc(16 * var(--u)) calc(14 * var(--u));
+}
+
+.tail.left::after {
+  left: calc(-10 * var(--u));
+  border-bottom-right-radius: calc(10 * var(--u));
+}
+
+.tail.right::before {
+  right: calc(-6 * var(--u));
+  border-bottom-left-radius: calc(16 * var(--u)) calc(14 * var(--u));
+}
+
+.tail.right::after {
+  right: calc(-10 * var(--u));
+  border-bottom-left-radius: calc(10 * var(--u));
+}
+
+.thread > li {
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+}
+
+.thread > li > div {
+  min-height: 0;
+}
+
+/* A received bubble grows from its tail; a sent one rises from the composer.
+   The row opens at the same time, so the ones above are pushed, not jumped. */
+.thread[data-live] > li {
+  transition: grid-template-rows var(--move) var(--glide);
+
+  @starting-style {
+    grid-template-rows: 0fr;
+  }
+}
+
+.thread[data-live] .bubble {
+  transform-origin: 0 100%;
+  transition:
+    transform 560ms var(--spring),
+    opacity 160ms ease-out;
+
+  @starting-style {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+
+.thread[data-live] .sent .bubble {
+  transform-origin: 100% 100%;
+
+  @starting-style {
+    transform: translateY(56px) scale(0.8);
+    opacity: 0;
+  }
+}
+
+.typing i {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--muted-foreground);
+  animation: typing 1.2s ease-in-out infinite;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* --------------------------------------------------- the landing headline
+   Two lines, set as two messages. On a wide window the phone stands between
+   them, so the sentence is read across it: cancelled shifts, [the phone],
+   refilled over chat. The one size off the type scale. */
+.headline {
+  font-size: clamp(2.125rem, 8.2vw, 5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  text-wrap: nowrap;
+}
+
+.headline .bubble {
+  --u: 0.0326em;
+  --behind: var(--page);
+  display: block;
+  width: fit-content;
+  padding: 0.25em 0.46em 0.31em;
+  border-radius: 0.62em;
+  transform-origin: 0 100%;
+  /* One animation at every width, and only its distances change: a different
+     name past a breakpoint would play it again when a tablet is turned. */
+  animation: headline var(--scene) var(--spring) 120ms both;
+}
+
+.headline .bubble + .bubble {
+  margin: 0.11em 0 0 auto;
+  transform-origin: 100% 100%;
+  animation-delay: 620ms;
+}
+
+@keyframes headline {
+  from {
+    transform: translateX(var(--from, 0)) scale(var(--small, 0.4));
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 64rem) {
+  .headline {
+    display: grid;
+    grid-template-columns: subgrid;
+    font-size: clamp(3rem, calc(6.6vw - 1rem), 5.5rem);
+  }
+
+  /* Each comes out from behind the phone, to its own side. */
+  .headline .bubble {
+    --small: 0.5;
+    width: auto;
+    height: fit-content;
+  }
+
+  .headline .bubble > span {
+    display: block;
+  }
+
+  .headline .bubble + .bubble {
+    grid-column: 3;
+    margin: 0.9em 0 0;
+  }
+
+  .headline .left {
+    --from: 110%;
+  }
+
+  .headline .right {
+    --from: -110%;
+  }
+}
+
+/* -------------------------------------------------------------- the phone
+   Its sizes and radii are the one place off the scales, and its frame the one
+   place with a gradient: it is a picture of a real object (DESIGN.md). */
+.device-stage {
+  perspective: 1500px;
+}
+
+.device {
+  position: relative;
+  width: 22.75rem;
+  max-width: 100%;
+  height: clamp(38rem, calc(100svh - 5.5rem), 46rem);
+  padding: 9px;
+  border: 3px solid transparent;
+  border-radius: 60px;
+  background:
+    linear-gradient(var(--device), var(--device)) padding-box,
+    linear-gradient(135deg, #e3e5e3, var(--metal) 22%, #6b706d 46%, var(--metal) 70%, #eceeec) border-box;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.35),
+    0 40px 56px -32px rgb(0 0 0 / 0.45);
+  transform-origin: 50% 0;
+  transition: transform var(--scene) var(--glide);
+}
+
+.device::before,
+.device::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--metal);
+}
+
+.device::before {
+  left: -6px;
+  top: 172px;
+  height: 58px;
+  box-shadow: 0 74px 0 var(--metal), 0 -62px 0 -1px var(--metal);
+}
+
+.device::after {
+  right: -6px;
+  top: 206px;
+  height: 92px;
+}
+
+/* At rest it lies back a little. Once it is the visitor's, it faces them. */
+@media (min-width: 64rem) {
+  .device[data-pose="rest"] {
+    transform: rotateX(16deg) scale(0.97);
+  }
+}
+
+.device[data-buzz] {
+  animation: buzz 420ms linear;
+}
+
+@keyframes buzz {
+  0%,
+  100% {
+    translate: 0;
+  }
+  15%,
+  45%,
+  75% {
+    translate: -3px;
+  }
+  30%,
+  60%,
+  90% {
+    translate: 3px;
+  }
+}
+
+.device-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 48px;
+  background: var(--surface);
+}
+
+.device-status {
+  display: flex;
+  height: 50px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 20px 0 32px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  z-index: 3;
+  width: 98px;
+  height: 29px;
+  overflow: hidden;
+  border-radius: 30px;
+  background: #000000;
+  color: #ffffff;
+  translate: -50% 0;
+  transition:
+    width 560ms var(--spring),
+    height 560ms var(--spring);
+}
+
+.island[data-size="small"] {
+  width: 136px;
+}
+
+/* The rings are drawn small here, so their line is drawn thicker. */
+.island .pair :is(circle, path) {
+  stroke-width: 16;
+}
+
+.island[data-size="open"] {
+  width: calc(100% - 16px);
+  height: 78px;
+}
+
+.lock {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--deep);
+  color: var(--deep-foreground);
+  transition:
+    translate 720ms var(--glide),
+    visibility 720ms;
+}
+
+.lock[data-open] {
+  translate: 0 -101%;
+  visibility: hidden;
+}
+
+.lock-time {
+  font-size: 5.25rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.lock-time * {
+  font-variant-numeric: normal;
+}
+
+.lock-rings {
+  position: absolute;
+  bottom: -2rem;
+  left: 50%;
+  width: 34rem;
+  max-width: none;
+  translate: -50% 0;
+}
+
+.notice {
+  transition:
+    transform 640ms var(--spring),
+    opacity 200ms ease-out;
+
+  @starting-style {
+    transform: translateY(-4rem) scale(0.86);
+    opacity: 0;
+  }
+}
+
+.home-bar {
+  width: 128px;
+  height: 5px;
+  border-radius: 3px;
+  background: currentcolor;
+}
+
+/* ------------------------------------------ how a shift gets refilled
+   A message not said yet is its own outline. When its moment comes it fills,
+   from its tail. */
+.moment {
+  transform-origin: 0 100%;
+  transition:
+    transform 560ms var(--spring),
+    background-color var(--small) ease-out,
+    color var(--small) ease-out;
+}
+
+.moment.right {
+  transform-origin: 100% 100%;
+}
+
+.moment:not([data-on]) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: transparent;
+  transform: scale(0.94);
+}
+
+.moment:not([data-on])::before,
+.moment:not([data-on])::after {
+  opacity: 0;
+}
+
+/* The slider: a line that fills, and a round thumb, as on a phone. The hard
+   stop is the fill's edge, not a gradient. */
+.scrub {
+  height: 2.75rem;
+  border-radius: 10px; /* its focus ring's corners */
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scrub::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--at), var(--bubble) var(--at));
+}
+
+.scrub::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--at), var(--bubble) var(--at));
+}
+
+.scrub::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -11px;
+  appearance: none;
+  border: 0.5px solid var(--border);
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--shadow-thumb);
+}
+
+.scrub::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0.5px solid var(--border);
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--shadow-thumb);
+}
+
+/* ------------------------------------------------- the tablet
+   The real screens, drawn at their own size and then made smaller. Like the
+   phone, its frame is off the scales: it is a picture of a real object. */
+.tablet {
+  --s: 0.86;
+  position: relative;
+  align-self: start;
+  padding: 12px;
+  border: 3px solid transparent;
+  border-radius: 36px;
+  background:
+    linear-gradient(var(--device), var(--device)) padding-box,
+    linear-gradient(135deg, #e3e5e3, var(--metal) 22%, #6b706d 46%, var(--metal) 70%, #eceeec) border-box;
+  box-shadow: 0 40px 56px -32px rgb(0 0 0 / 0.45);
+}
+
+/* The band round it is dark; the screen on it is not. */
+.tablet .pair {
+  --ring: var(--accent);
+}
+
+.tablet-screen {
+  height: 34rem;
+  overflow: hidden;
+  border-radius: 22px;
+}
+
+.tablet-page {
+  width: calc(100% / var(--s));
+  height: calc(100% / var(--s));
+  overflow: hidden;
+  transform: scale(var(--s));
+  transform-origin: 0 0;
+}
+
+@media (min-width: 64rem) {
+  .tablet {
+    --s: 0.58;
+    width: calc(1280px * var(--s));
+  }
+
+  .tablet-screen {
+    height: calc(860px * var(--s));
+  }
+}
+
+@media (min-width: 80rem) {
+  .tablet {
+    --s: 0.66;
+  }
+}
+
+@media (min-width: 88rem) {
+  .tablet {
+    --s: 0.74;
+  }
+}
+
+/* ------------------------------------------------------- the agency's day
+   A strip that slides towards now. Its width is twenty-five hours, so every
+   place on it is a share of its own width. */
+.day-now {
+  border-right: 2px solid var(--accent-text);
+}
+
+.day-track {
+  --day: 250%;
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--day);
+  transform: translateX(calc(-1 * var(--gone)));
+  transition: transform 1s linear;
+}
+
+@media (min-width: 40rem) {
+  .day-track {
+    --day: 200%;
+  }
+}
+
+@media (min-width: 64rem) {
+  .day-track {
+    --day: 120%;
+  }
+}
+
+@media (min-width: 80rem) {
+  .day-track {
+    --day: 100%;
+  }
+}
+
+.day-night {
+  position: absolute;
+  inset-block: 0;
+  background: var(--night);
+}
+
+.day-mark {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 0 4px 6px;
+  border-left: 1px solid var(--border);
+}
+
+/* The hour now is passing: gone before the line cuts its name in half. */
+.day-mark > span {
+  transition: opacity 240ms;
+}
+
+.day-mark[data-past] > span {
+  opacity: 0;
+}
+
+.day-until {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  padding: 10px 0 0 6px;
+  border-left: 2px dashed var(--marigold);
+}
+
+.day-stack {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 1rem);
+  justify-content: start;
+  gap: 2px 4px;
+  height: 3.25rem;
+}
+
+/* The line is thicker than on the large one, so it can be seen this small. */
+.day-rings .pair :is(circle, path) {
+  stroke-width: 16;
+}
+
+.day-rings {
+  transition: scale var(--move) var(--spring);
+}
+
+.day-rings:not([data-lit]) {
+  opacity: 0.55;
+}
+
+.day-rings:not([data-lit]) .pair {
+  --ring: var(--muted-foreground);
+}
+
+.day-rings:not([data-lit]) .pair-solid {
+  stroke: var(--muted-foreground);
+}
+
+.day-rings[data-lit] {
+  scale: 1.25;
+}
+
+[data-live] .day-rings {
+  @starting-style {
+    scale: 0.4;
+  }
+}
+
+/* ---------------------------------------------------------------- dialogs */
+.scrim {
+  animation: fade var(--small) ease-out;
+}
+
+.sheet {
+  inset-inline: 0;
+  bottom: 0;
+  border-radius: 28px 28px 0 0;
+  animation: sheet var(--move) var(--glide);
+}
+
+@media (min-width: 40rem) {
+  .sheet {
+    inset-inline: 1rem;
+    bottom: auto;
+    top: 50%;
+    translate: 0 -50%;
+    border-radius: 28px;
+    animation: rise var(--move) var(--spring);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+  }
+}
+
+/* ------------------------------------------------- journeys (ViewTransition)
+   A case going from one list to the other, the selected tab, a new screen. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--move);
+  animation-timing-function: var(--glide);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--small);
+}
+
+::view-transition-group(.travel) {
+  z-index: 10;
+  animation-duration: 640ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none !important;
     transition: none !important;
   }
