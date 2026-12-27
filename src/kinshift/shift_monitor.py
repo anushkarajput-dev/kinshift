@@ -22,26 +22,25 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import cases, events, gateway, jobs, router
+from kinshift import cases, events, gateway, jobs, router, rulebook
 from kinshift.cases import Refused
 from kinshift.db import from_json
 from kinshift.interpreter import Interpretation
 from kinshift.locks import lock_person
-from kinshift.ranking import Candidate, Need, Ranked, excluded, rank
+from kinshift.ranking import Candidate, Need, Ranked, excluded, over_limit, rank
 from kinshift.router import OpenItem
 from kinshift.templates import render
 
-WAVE_SIZES = (3, 5, 10)
-WAVE_WAIT_SECONDS = 10 * 60
-SEARCH_SECONDS = 45 * 60
-QUIET_FROM_HOUR, QUIET_UNTIL_HOUR = 22, 6
+# How many are asked at once, how long a wave is given, how long a search runs
+# and when the night starts were constants here until spec 013. They are the
+# agency's own rules now (`rulebook.py`), read with the shift every time it is
+# locked: `shift.rules`.
 REST_HOURS = 8  # the least time off a caregiver must have between two shifts
 
 # The timetable for one shift (spec 002, section 3.1), in seconds.
 REMIND_BEFORE = 2 * 3600
 CONFIRM_BEFORE = 1 * 3600
 NO_SHOW_AFTER = 15 * 60
-NO_SHOW_SEARCH_SECONDS = 30 * 60
 CHECK_IN_EARLY = 30 * 60
 # A replacement confirmed late (even after the start) gets this long to arrive
 # before they in turn count as a no-show.
@@ -259,11 +258,15 @@ async def cancel_shift(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
     return True
 
 
-async def start_search(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
-                       seconds: int = SEARCH_SECONDS) -> None:
+async def start_search(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID, *,
+                       no_show: bool = False) -> None:
+    """A search gets the time the rules give when it starts, and keeps it: a
+    rule changed afterwards is for the next search (spec 013, section 3.4)."""
     shift = await lock_shift(conn, shift_id)
     if shift.status != "open":
         return
+    seconds = (shift.rules.no_show_search_seconds if no_show
+               else shift.rules.search_seconds)
     row = (
         await conn.execute(
             text(
@@ -288,7 +291,8 @@ async def start_search(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
         conn, tenant_id, "shift.search_started", subject_type="shift",
         subject_id=str(shift_id),
         reason="Looking for a replacement, a few people at a time",
-        data={"deadline": row.search_deadline.isoformat(), "could_ask": could_ask},
+        data={"deadline": row.search_deadline.isoformat(), "could_ask": could_ask,
+              **shift.rules.stamp},
     )
     await jobs.enqueue(
         conn, tenant_id, "search_deadline",
@@ -314,10 +318,19 @@ async def deadline_timer(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
 
 async def send_wave(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID) -> None:
     shift = await lock_shift(conn, shift_id)
-    if shift.status != "searching" or shift.search_wave >= len(WAVE_SIZES):
+    if shift.status != "searching":
+        return
+    # One reading of the rules for the whole wave: its size, who may be asked
+    # and the wait before the next.
+    sizes = shift.rules.wave_sizes
+    if shift.search_wave >= len(sizes):
+        # Only a timer set under a longer list gets here: the list was made
+        # shorter than the waves already sent. No more are sent, and the
+        # search ends as it does after a last wave.
+        await _escalate_if_exhausted(conn, tenant_id, shift_id)
         return
     wave = shift.search_wave + 1
-    chosen = (await _ranked(conn, tenant_id, shift))[: WAVE_SIZES[wave - 1]]
+    chosen = (await _ranked(conn, tenant_id, shift))[: sizes[wave - 1]]
 
     if not chosen:
         open_offers = (await conn.execute(text(OPEN_OFFERS), {"s": shift_id})).scalar_one()
@@ -360,9 +373,10 @@ async def send_wave(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID) -> N
                    + ("; asked again, because they never got to answer last time"
                       if again else ""),
             data={"shift_id": str(shift_id), "caregiver_id": str(person.candidate_id),
-                  "wave": wave, "score": person.score, "asked_again": again},
+                  "wave": wave, "score": person.score, "asked_again": again,
+                  **shift.rules.stamp_at(shift.now)},
         )
-        await gateway.notify(
+        message_id = await gateway.notify(
             conn, tenant_id, person.candidate_id,
             render("offer_again" if again else "offer",
                    await _language(conn, person.candidate_id),
@@ -374,12 +388,18 @@ async def send_wave(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID) -> N
             # The same words twice within a minute would only be noise.
             not_if_just_said=again,
         )
+        if message_id is not None:
+            # The offer names the message that carries it. "An offer that
+            # reached them" is then a fact about two rows tied by an id, not
+            # about two things that happened at the same time (spec 013).
+            await conn.execute(text("UPDATE offers SET message_id = :m WHERE id = :o"),
+                               {"m": message_id, "o": offer_id})
         await _offer_sent(conn, tenant_id, offer_id)
-    if wave < len(WAVE_SIZES):
+    if wave < len(sizes):
         await jobs.enqueue(
             conn, tenant_id, "next_wave",
             {"shift_id": str(shift_id), "round": shift.search_round},
-            delay_seconds=WAVE_WAIT_SECONDS,
+            delay_seconds=shift.rules.wave_wait_seconds,
         )
 
 
@@ -1012,8 +1032,7 @@ async def _open_unattended(conn: AsyncConnection, tenant_id: UUID, shift: "_Shif
             render("family_no_show", await _language(conn, shift.family_id), when=when),
             reason="The family is waiting, so they are told straight away",
         )
-    await start_search(conn, tenant_id, shift.id,
-                       NO_SHOW_SEARCH_SECONDS if no_show else SEARCH_SECONDS)
+    await start_search(conn, tenant_id, shift.id, no_show=no_show)
 
 
 # --- helpers -----------------------------------------------------------------
@@ -1068,6 +1087,10 @@ class _Shift:
         self.area: str = self.prefs.get("area") or (row.pincode or "")
         self.zone = ZoneInfo(row.timezone)
         self.now: datetime = row.now
+        # The agency's rules as they stood when this row was read. Whatever is
+        # decided with this shift takes its rules from here, all from the one
+        # reading, and says which version in its step (spec 013, section 3.2).
+        self.rules = rulebook.rules_from(from_json(row.settings), row.timezone)
 
 
 _SHIFT = """
@@ -1076,7 +1099,7 @@ _SHIFT = """
            s.opened_because, s.confirmed_at, s.checked_in_at, s.checked_out_at,
            s.left_by, s.booking,
            c.name AS client_name, c.family_id,
-           c.pincode, c.prefs, t.timezone, tenant_now(s.tenant_id) AS now
+           c.pincode, c.prefs, t.timezone, t.settings, tenant_now(s.tenant_id) AS now
     FROM shifts s
     JOIN clients c ON c.id = s.client_id
     JOIN tenants t ON t.id = s.tenant_id
@@ -1175,14 +1198,18 @@ async def _candidates(conn: AsyncConnection, tenant_id: UUID,
                 -- The owner has taken over their chat: no new offers (spec 004).
                 EXISTS (
                     SELECT 1 FROM conversations h WHERE h.person_id = p.id AND h.human_control
-                ) AS held
+                ) AS held,
+                -- Counted only for an agency that has set a limit (spec 013).
+                CASE WHEN :limited THEN ({REACHED} AND m.status IN ('queued', 'sent'))
+                     ELSE 0 END AS offers_today
             FROM people p
             WHERE p.role = 'caregiver'
             """
         ),
         {"shift": shift.id, "starts": shift.starts_at, "ends": shift.ends_at,
          "client": shift.client_id, "gave_up": shift.gave_up_ids, "previous": shift.cancelled_by,
-         "rest": REST_HOURS, "round": shift.search_round},
+         "rest": REST_HOURS, "round": shift.search_round, "t": tenant_id,
+         "limited": shift.rules.offer_limit is not None, "hours": rulebook.LIMIT_HOURS},
     )
     candidates = []
     for row in rows:
@@ -1193,7 +1220,7 @@ async def _candidates(conn: AsyncConnection, tenant_id: UUID,
             reliability=float(attrs.get("reliability", 0.5)), pincode=row.pincode,
             language=row.language, urgent_offers=bool(attrs.get("urgent_offers")),
             worked_with_client=row.worked, busy=row.busy, already_involved=row.involved,
-            chat_held=row.held, tie_break=row.phone or "",
+            chat_held=row.held, tie_break=row.phone or "", offers_today=row.offers_today,
         ))
     family_language = "hinglish"
     if shift.family_id is not None:
@@ -1203,9 +1230,77 @@ async def _candidates(conn: AsyncConnection, tenant_id: UUID,
         shift_type=router.shift_type(shift.starts_at, shift.zone),
         caregiver_gender=shift.prefs.get("caregiver_gender", "any"),
         pincode=shift.pincode, family_language=family_language,
-        quiet_hours=hour >= QUIET_FROM_HOUR or hour < QUIET_UNTIL_HOUR,
+        quiet_hours=shift.rules.quiet(hour), offer_limit=shift.rules.offer_limit,
     )
     return need, candidates
+
+
+# How many offers reached one caregiver (`p.id`) in the last 24 hours of the
+# agency's own time. An offer counts by the message that carried it: a wave
+# counts one that is on its way or went, the send job only one that went. One
+# that was withdrawn or ran out before they answered still counts, because it
+# reached them; one whose message was cancelled never did (spec 013, 3.5).
+REACHED = """
+    SELECT count(*) FROM offers f JOIN messages m ON m.id = f.message_id
+    WHERE f.caregiver_id = p.id
+      AND f.created_at > tenant_now(:t) - make_interval(hours => :hours)
+"""
+
+
+async def over_the_limit(conn: AsyncConnection, tenant_id: UUID, person_id: UUID,
+                         message_id: int) -> bool:
+    """Is this message an offer that must not go, because the caregiver has
+    been sent the agency's limit already? Asked by the send job, which holds
+    the person's lock, so one person's offers are counted one at a time.
+
+    The wave that chose them counted too, but two searches choosing the same
+    person at the same moment cannot see each other's unsaved offer. If it is
+    over, the offer is withdrawn unsent, with a step that says why, and its
+    search carries on as it does when an offer closes."""
+    offer = (
+        await conn.execute(
+            text("SELECT id, shift_id, status FROM offers WHERE message_id = :m"),
+            {"m": message_id})
+    ).first()
+    if offer is None or offer.status != "sent":
+        # An early way out and no more: the UPDATE below withdraws only an
+        # offer that is still "sent", so an answered one is safe without this
+        # line too (a deliberate break of it was noticed by nothing).
+        return False
+    # Read without a lock first: an agency with no limit, which is every
+    # agency that has changed nothing, takes no lock here and does nothing.
+    if (await rulebook.read(conn, tenant_id)).offer_limit is None:
+        return False
+    shift = await lock_shift(conn, offer.shift_id)
+    limit = shift.rules.offer_limit
+    if limit is None:
+        return False
+    sent = (
+        await conn.execute(
+            text(f"SELECT ({REACHED} AND m.status = 'sent' AND f.id <> :o) "
+                 "FROM people p WHERE p.id = :p"),
+            {"t": tenant_id, "hours": rulebook.LIMIT_HOURS, "o": offer.id, "p": person_id})
+    ).scalar_one()
+    if sent < limit:
+        return False
+    closed = (
+        await conn.execute(
+            text("UPDATE offers SET status = 'withdrawn', closed_at = tenant_now(:t) "
+                 "WHERE id = :o AND status = 'sent' RETURNING id"),
+            {"t": tenant_id, "o": offer.id})
+    ).first()
+    if closed is None:
+        return False
+    await events.record(
+        conn, tenant_id, "offer.not_sent", subject_type="offer", subject_id=str(offer.id),
+        reason="Not sent: they have been " + over_limit(sent, limit),
+        data={"shift_id": str(offer.shift_id), "caregiver_id": str(person_id),
+              "sent": sent, "limit": limit, "message_id": message_id, **shift.rules.stamp},
+    )
+    await _escalate_if_exhausted(
+        conn, tenant_id, offer.shift_id,
+        reason="The last person who could be asked is at the limit on offers")
+    return True
 
 
 async def _close_offer(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID,
@@ -1264,16 +1359,17 @@ async def _close_other_offers(conn: AsyncConnection, tenant_id: UUID, shift_id: 
         )
 
 
-async def _escalate_if_exhausted(conn: AsyncConnection, tenant_id: UUID,
-                                 shift_id: UUID) -> None:
+async def _escalate_if_exhausted(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
+                                 reason: str = "Everyone who was asked has declined") -> None:
     """If nobody is still thinking it over and nobody is left to ask, stop."""
     shift = await lock_shift(conn, shift_id)
     if shift.status != "searching":
         return
     if (await conn.execute(text(OPEN_OFFERS), {"s": shift_id})).scalar_one() > 0:
         return
-    if shift.search_wave >= len(WAVE_SIZES) or not await _ranked(conn, tenant_id, shift):
-        await escalate(conn, tenant_id, shift_id, "Everyone who was asked has declined")
+    if (shift.search_wave >= len(shift.rules.wave_sizes)
+            or not await _ranked(conn, tenant_id, shift)):
+        await escalate(conn, tenant_id, shift_id, reason)
 
 
 async def _offer_sent(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID) -> None:

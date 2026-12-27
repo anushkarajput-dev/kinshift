@@ -6,6 +6,7 @@ import type { Shift, TimelineEvent } from "./api";
 const TITLES: Record<string, string> = {
   "sandbox.created": "Sandbox started",
   "sandbox.resumed": "The clock waited while nothing was running",
+  "rules.changed": "The owner changed the rules",
   "demo.shift_added": "A shift was added for the demo",
   "demo.visitor_plays": "You are answering this offer",
   "message.received": "Message received",
@@ -22,6 +23,7 @@ const TITLES: Record<string, string> = {
   "shift.opened": "Shift opened up",
   "shift.search_started": "Search started",
   "offer.sent": "Caregiver asked",
+  "offer.not_sent": "Offer withdrawn before it was sent",
   "offer.accepted": "Caregiver said yes",
   "offer.declined": "Caregiver said no",
   "offer.conditional": "Caregiver said yes, with a condition",
@@ -90,6 +92,8 @@ const TITLES: Record<string, string> = {
   "demo.weekly_question": "A family was asked the weekly question for the demo",
   "demo.family_writes": "A simulated family is writing in",
   "sim.owner_refused": "A simulated owner’s action was refused",
+  "sim.rules_refused": "A simulated owner’s change of the rules was refused",
+  "sim.bad_rules_saved": "A change of the rules that should have been refused was saved",
   "job.failed": "A background step failed",
 };
 

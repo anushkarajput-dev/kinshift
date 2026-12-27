@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import coordinator, events, gateway, jobs, tenants
+from kinshift import coordinator, events, gateway, jobs, rulebook, tenants
 from kinshift.db import from_json
 from kinshift.locks import lock_person
 
@@ -260,7 +260,8 @@ async def due(conn: AsyncConnection, tenant_id: UUID, client_id: UUID, week: int
               due_at: str) -> None:
     """One client's weekly timer has come. Next week's is set whatever happens
     now, and a week is dealt with once however often its timer runs."""
-    facts = facts_from(await tenants.settings(conn, tenant_id))
+    settings = await tenants.settings(conn, tenant_id)
+    facts = facts_from(settings)
     if not facts.on:
         return
     client = (
@@ -272,6 +273,8 @@ async def due(conn: AsyncConnection, tenant_id: UUID, client_id: UUID, week: int
     if client.family_id is not None:
         await lock_person(conn, client.family_id)
     now, zone = await _clock(conn, tenant_id)
+    # The quiet hours come from the same reading of the settings as the rest.
+    rules = rulebook.rules_from(settings, zone.key)
     when = datetime.fromisoformat(due_at)
     made = (
         await conn.execute(
@@ -292,16 +295,15 @@ async def due(conn: AsyncConnection, tenant_id: UUID, client_id: UUID, week: int
     if facts.last is None or week < facts.last:
         await _timer(conn, tenant_id, client_id, week + 1, when + timedelta(days=facts.days),
                      now)
-    await _decide(conn, tenant_id, facts, made, client, week, now, zone, lookback_days=facts.days)
+    await _decide(conn, tenant_id, facts, made, client, week, now, rules,
+                  lookback_days=facts.days)
 
 
 async def _decide(conn: AsyncConnection, tenant_id: UUID, facts: Facts, question_id: UUID,
-                  client: Any, week: int, now: datetime, zone: ZoneInfo, *,
+                  client: Any, week: int, now: datetime, rules: rulebook.Rules, *,
                   lookback_days: int) -> str | None:
     """Ask, or record why not. The caller holds the family's lock and has made
     the week's row. Returns why it was not asked, or None."""
-    from kinshift import shift_monitor
-
     family = client.family_id
     # A family answers one question at a time: last week's, if it is still
     # open, is closed as it would be at its closing time.
@@ -345,16 +347,17 @@ async def _decide(conn: AsyncConnection, tenant_id: UUID, facts: Facts, question
             {"c": client.id, "t": tenant_id, "days": lookback_days, "f": family},
         )
     ).one()
-    hour = now.astimezone(zone).hour
+    hour = now.astimezone(rules.zone).hour
     seen = AskSeen(
         completed_visit=found.completed_visit, open_case=found.open_case,
         chat_held=family is not None and await gateway.held(conn, family),
         family=family is not None, clients=found.clients,
-        quiet=hour >= shift_monitor.QUIET_FROM_HOUR or hour < shift_monitor.QUIET_UNTIL_HOUR,
+        quiet=rules.quiet(hour),
     )
     why, reason = ask_move(seen)
     data = {"question_id": str(question_id), "client_id": str(client.id),
-            "family_id": str(family) if family else None, "week": week}
+            "family_id": str(family) if family else None, "week": week,
+            **rules.stamp_at(now)}
     if why is not None:
         await conn.execute(
             text("UPDATE weekly_questions SET why = :why WHERE id = :q"),
@@ -401,7 +404,13 @@ class CannotAsk(Exception):
 
 NOBODY_YET = ("No family can be asked yet. The weekly question goes to a family whose client "
               "has had a visit end this week, with no care case open.")
-AT_NIGHT = "It is night in this sandbox. A family is not written to between 9 pm and 6 am."
+
+
+def at_night(rules: rulebook.Rules) -> str:
+    """A sentence that states a rule reads the rule. Until spec 013 this one
+    said "9 pm" while the rule was 10."""
+    return ("It is night in this sandbox. A family is not written to between "
+            f"{rulebook.night_words(rules)}.")
 
 
 async def ask_now(conn: AsyncConnection, tenant_id: UUID) -> UUID:
@@ -413,15 +422,14 @@ async def ask_now(conn: AsyncConnection, tenant_id: UUID) -> UUID:
     week; `due` then decides again under the locks, as it does for a timer.
     The row is the week's own, next week's timer is set from the week's own
     time, and the timer brought forward finds its week dealt with."""
-    from kinshift import shift_monitor
-
-    facts = facts_from(await tenants.settings(conn, tenant_id))
+    settings = await tenants.settings(conn, tenant_id)
+    facts = facts_from(settings)
     if not facts.on:
         raise CannotAsk("The weekly question is off for this agency.")
     now, zone = await _clock(conn, tenant_id)
-    hour = now.astimezone(zone).hour
-    if hour >= shift_monitor.QUIET_FROM_HOUR or hour < shift_monitor.QUIET_UNTIL_HOUR:
-        raise CannotAsk(AT_NIGHT)
+    rules = rulebook.rules_from(settings, zone.key)
+    if rules.quiet(now.astimezone(zone).hour):
+        raise CannotAsk(at_night(rules))
     candidates = (
         await conn.execute(
             text(

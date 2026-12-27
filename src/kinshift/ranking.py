@@ -22,7 +22,10 @@ class Need:
     caregiver_gender: str  # "female", "male" or "any"
     pincode: str | None
     family_language: str
-    quiet_hours: bool  # is it between 10 pm and 6 am right now?
+    quiet_hours: bool  # is it night for this agency right now?
+    # The most offers one caregiver may be sent in any 24 hours, if the agency
+    # has set a limit (spec 013).
+    offer_limit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,7 @@ class Candidate:
     busy: bool  # has another shift overlapping this one
     already_involved: bool  # cancelled this shift, or was already asked about it
     chat_held: bool = False  # the owner has taken over their chat
+    offers_today: int = 0  # offers that reached them in the last 24 hours
     # Decides the order between people with the same score. Database ids are
     # random, so something stable (the phone number) keeps a run repeatable.
     tie_break: str = ""
@@ -64,7 +68,15 @@ def excluded(need: Need, candidate: Candidate) -> str | None:
         return f"does not work {need.shift_type} shifts"
     if need.quiet_hours and not candidate.urgent_offers:
         return "has not agreed to night-time offers"
+    if need.offer_limit is not None and candidate.offers_today >= need.offer_limit:
+        return over_limit(candidate.offers_today, need.offer_limit)
     return None
+
+
+def over_limit(sent: int, limit: int) -> str:
+    """Why someone at the agency's limit is not asked, with the number."""
+    return (f"sent {sent} offer{'' if sent == 1 else 's'} in the last 24 hours, "
+            f"and the limit is {limit}")
 
 
 def rank(need: Need, candidates: list[Candidate]) -> list[Ranked]:

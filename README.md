@@ -26,7 +26,10 @@ care sets and earned its place, though nothing reads with it yet
 web app in front of the first two: a landing page where you play the caregiver being asked, a
 sandbox screen that shows every step, an owner's console for what the agents
 cannot settle alone, and an enquiries screen. The recruiter and the care
-coordinator have an API and no screen yet.
+coordinator have an API and no screen yet. The owner's own rules (how many
+caregivers are asked at once, how long to wait, quiet hours, the rate card
+and a limit on offers to one caregiver) can be read and changed through an
+API, built on 27 Dec 2026 and not live yet; they have no screen either.
 
 - **Shift monitor.** When a caregiver cancels, does not answer the reminder, or
   does not turn up, it ranks replacements, asks them in waves, confirms exactly
@@ -80,9 +83,22 @@ coordinator have an API and no screen yet.
   model as well as by code, and where the two disagree the reading that
   sends more to a person wins. That setting stays empty until a model has
   beaten the word lists on two scored sets, and none has been scored yet.
+- **The owner's rules.** Nine things the agents do are the agency's own to
+  set: the size of each wave, the wait between waves, how long a search may
+  take (and how long after a no-show), the quiet hours, a limit on offers to
+  one caregiver in any 24 hours, the rate card, the office hours and the
+  areas served. A change is checked by code against each rule's range and
+  against the other rules, and is refused whole, in a sentence, if any part
+  is wrong. It is saved with a version number, so two people changing the
+  rules at once cannot overwrite each other unseen, and as one step on the
+  timeline with every old and new value. It takes effect from the next
+  decision: a wave already sent, a timer already set, a price already told
+  and a callback already booked all stand. An agency that has changed
+  nothing behaves exactly as before, which is checked by comparing 600
+  simulated agencies step for step. No model reads or writes a rule.
 
 All four are tested by running whole simulated agencies, with simulated
-caregivers, families, applicants and an owner, and checking thirty rules
+caregivers, families, applicants and an owner, and checking thirty-five rules
 that must never break
 ([shift results](docs/results/simulation.md),
 [front desk results](docs/results/front-desk.md),
@@ -348,9 +364,10 @@ debrief in `docs/learn/` that explains every decision.
 
 ## Not built yet
 
-A screen for the recruiter and one for care cases, notes and weekly
-answers, voice notes, Telegram, the Google Sheet import, and sign-in for
-owners. A model has read the care coordinator's two sets and worded twelve
+A screen for the recruiter, one for care cases, notes and weekly answers
+and one for the owner's rules, a family approving a replacement before it
+is confirmed, voice notes, Telegram, the Google Sheet import, and sign-in
+for owners. The owner's rules are not on the live site yet. A model has read the care coordinator's two sets and worded twelve
 notes, once, on the laptop (27 Dec 2026); in the product the word lists
 still read and the fixed note goes. The front desk's model
 has run

@@ -9,13 +9,14 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from kinshift import (
     applications,
@@ -27,6 +28,7 @@ from kinshift import (
     handlers,
     marks,
     owner,
+    rulebook,
     sandbox,
     shift_monitor,
     sim_families,
@@ -72,6 +74,15 @@ class OwnerMessage(BaseModel):
 
 class Assignment(BaseModel):
     caregiver_id: UUID
+
+
+class RulesChange(BaseModel):
+    # The version of the rulebook the owner was looking at. A "1" in quotes is
+    # not a version anybody read.
+    version: StrictInt
+    # Which rules, and their new values. What each may be is the rulebook's to
+    # say, in a sentence (`rulebook.check`), so nothing is judged here.
+    rules: Any
 
 
 def create_app(
@@ -339,14 +350,17 @@ def create_app(
             except owner.NotFound as missing:
                 raise HTTPException(404, str(missing)) from None
 
+    async def may_act(conn: AsyncConnection) -> None:
+        if await console.actions_used(conn) >= settings.sandbox_max_owner_actions:
+            raise HTTPException(429, "This sandbox has reached its limit of owner "
+                                     "actions. Start a new sandbox to carry on.")
+
     async def owner_does[T](tenant_id: UUID, action: Callable[..., Awaitable[T]],
                             *args: object) -> tuple[T, UUID]:
         """Run one owner action. Returns its result and the tenant, having
         turned "not allowed now" into 409 and "no such thing" into 404."""
         async with db.transaction(tenant_id) as conn:
-            if await console.actions_used(conn) >= settings.sandbox_max_owner_actions:
-                raise HTTPException(429, "This sandbox has reached its limit of owner "
-                                         "actions. Start a new sandbox to carry on.")
+            await may_act(conn)
             try:
                 return await action(conn, tenant_id, *args), tenant_id
             except owner.NotFound as missing:
@@ -457,6 +471,36 @@ def create_app(
             except owner.Refused as refused:
                 raise HTTPException(409, str(refused)) from None
         return {"duplicate": not saved}
+
+    # --- the rulebook (spec 013) -----------------------------------------------
+    #
+    # The owner's own rules. Whoever holds an agency's cookie is its owner, as
+    # for every other action, and a change counts as one of them.
+
+    @app.get("/api/rules")
+    async def rules(tenant_id: Tenant) -> dict:
+        async with db.transaction(tenant_id) as conn:
+            return await console.rules(conn, tenant_id)
+
+    @app.put("/api/rules")
+    async def change_rules(tenant_id: Tenant, body: RulesChange) -> dict:
+        """Change the rules named, all of them or none. An old version is 409
+        with a sentence; a change that is not allowed is 422 with every
+        problem; either way nothing was saved."""
+        async with db.transaction(tenant_id) as conn:
+            await may_act(conn)
+            try:
+                await rulebook.save(conn, tenant_id, body.rules, version=body.version)
+            except rulebook.Stale as stale:
+                raise HTTPException(409, str(stale)) from None
+            except rulebook.NotAllowed as no:
+                raise HTTPException(422, no.problems) from None
+            return await console.rules(conn, tenant_id)
+
+    @app.get("/api/rules/history")
+    async def rules_history(tenant_id: Tenant) -> list[dict]:
+        async with db.transaction(tenant_id) as conn:
+            return await rulebook.history(conn, tenant_id)
 
     # --- the front desk (spec 005) ---------------------------------------------
 

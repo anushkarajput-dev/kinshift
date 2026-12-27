@@ -23,7 +23,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import events, gateway, jobs, reports, router, tenants
+from kinshift import events, gateway, jobs, reports, router, rulebook, tenants
 from kinshift.locks import lock_person
 from kinshift.reports import NO, YES
 from kinshift.templates import render
@@ -47,6 +47,13 @@ HELD = {
             "hear about it from the coordinator",
     "six": "Quiet hours: the note waits until six",
 }
+
+
+def held_until(morning: str) -> str:
+    """The same sentence, for an agency whose night ends at another hour."""
+    return HELD["six"].replace("six", morning)
+
+
 # Why a note was not sent, as the timeline says it.
 NOT_SENT = {
     "no_family": "No note: the client has no family contact on file",
@@ -95,6 +102,9 @@ class Seen:
     quiet: bool = False
     # This is the timer that was set for six.
     at_six: bool = False
+    # The hour the quiet hours end, as a reason says it (spec 013). "six" is
+    # still what a waiting note is called in its own row, whatever the hour.
+    morning: str = "six"
     # The report finished with yes, yes and no.
     plain: bool = False
 
@@ -131,11 +141,13 @@ def note_move(seen: Seen) -> NoteMove:
     # The owner told them about this visit in their own words.
     if seen.owner_spoke:
         return NoteMove("not_sent", NOT_SENT["owner_spoke"], "owner_spoke")
-    # 5. Quiet hours: it goes at six, by one timer.
+    # 5. Quiet hours: it goes in the morning, by one timer. A note that was
+    # moved to the morning keeps the time it was moved to, even if the night
+    # has since been made shorter (spec 013, section 3.4).
+    if seen.waiting_for == "six" and not seen.at_six:
+        return NoteMove("nothing", f"The note is already waiting for {seen.morning}")
     if seen.quiet and not seen.at_six:
-        if seen.waiting_for == "six":
-            return NoteMove("nothing", "The note is already waiting for six")
-        return NoteMove("wait", HELD["six"])
+        return NoteMove("wait", held_until(seen.morning))
     # 6. Three plain answers and never a case: she told us it went as usual.
     if seen.plain and not seen.ever_case:
         return NoteMove("send", "Telling the family who came and when, and that the "
@@ -243,8 +255,9 @@ async def decide(conn: AsyncConnection, tenant_id: UUID, report_id: UUID, *,
                         and case.outcome == CARE_OUTCOMES["owner.spoke_to_family"]
                         for case in care),
         ever_case=bool(care),
-        quiet=(hour >= shift_monitor.QUIET_FROM_HOUR or hour < shift_monitor.QUIET_UNTIL_HOUR),
+        quiet=shift.rules.quiet(hour),
         at_six=at_six,
+        morning=rulebook.morning_word(shift.rules),
         plain=(report.state == "finished"
                and dict(report.answers) == {"usual": YES, "tasks": YES, "more": NO}),
     )
@@ -285,7 +298,8 @@ async def decide(conn: AsyncConnection, tenant_id: UUID, report_id: UUID, *,
             reason=move.reason,
             data={"note_id": str(note_id), "shift_id": str(found.shift_id),
                   "booking": found.booking, "report_id": str(report_id),
-                  "family_id": str(found.family_id) if found.family_id else None, **more},
+                  "family_id": str(found.family_id) if found.family_id else None, **more,
+                  **shift.rules.stamp_at(shift.now)},
         )
 
     if move.kind == "not_sent":
@@ -298,7 +312,7 @@ async def decide(conn: AsyncConnection, tenant_id: UUID, report_id: UUID, *,
         note_id = await save("held", waiting_for="six")
         await jobs.enqueue(conn, tenant_id, "visit_note",
                            {"report_id": str(report_id), "at_six": True},
-                           delay_seconds=care_family._until_six(shift.now, shift.zone))
+                           delay_seconds=care_family.until_morning(shift.now, shift.rules))
         await step("care.note_moved", note_id)
     else:
         assert found.family_id is not None and shift.checked_in_at is not None

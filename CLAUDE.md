@@ -68,7 +68,10 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   cases only; that writes `docs/results/coordinator.md` and leaves the other
   three alone (with `--owner`, `--front-desk` or `--recruiter` it only
   prints). Its lines about visits and reports are one run's numbers: with
-  three workers two runs of the same code differ by a few. A plain run with fewer than 2000 runs overwrites the published
+  three workers two runs of the same code differ by a few. Add `--rules` for
+  a simulated owner who changes the rules in the middle of every run, some
+  of the changes bad on purpose, with the simulated owner, twelve families
+  and care all on and three workers; that only prints, and writes no file. A plain run with fewer than 2000 runs overwrites the published
   2000-run file: put it back afterwards. **Stop the app first:** its worker takes any agency's
   jobs, so a running app sharing the database can end a simulated day early.
   When the app that is running belongs to another session, do not stop it:
@@ -343,6 +346,52 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   rule. This is "two things wrong at once" from the other side.
 - **A migration's test names its migration, never "head".** The test for
   0012 migrated to the newest and failed the day 0013 was written.
+- **The owner's rules are read once for a decision, and a change touches
+  nothing that exists** (`rulebook.py`, spec 013). A shift's row comes with
+  its agency's rules (`shift.rules`), so a wave takes its size, who may be
+  asked and the next wait from one reading. A wave already sent, a timer
+  already set, a deadline, a price told, a time offered, a callback booked
+  and a note or line moved to the morning all stand. No constant for a
+  wave, a wait, a search time or a quiet hour is left in the code: read
+  `rules`.
+- **A change of the rules is checked whole by a function with no database
+  in it** (`rulebook.check`), and one bad part saves nothing. A problem is a
+  sentence that names the rule and what it may be, and repeats nothing that
+  was sent. A whole number is `type(value) is int`: `True` and `10.0` are
+  not numbers anyone typed.
+- **The save locks the agency's row `FOR NO KEY UPDATE`, never `FOR
+  UPDATE`.** Every row an agency owns points at that row, so `FOR UPDATE`
+  makes every insert of a step, an offer or a message wait for the save.
+  A save carries the version its maker read and is refused if the rules
+  have moved on.
+- **A step says which rules it read only from version 1**
+  (`Rules.stamp`), and a step that depends on the time of day also says
+  when it read the clock (`stamp_at`, `decided_at`). With nothing changed
+  no step has either key, which is what lets a timeline be compared with
+  one made before the rulebook existed.
+- **A limit on what one person is sent is decided twice, and an offer is
+  tied to its message by an id** (`offers.message_id`, migration 0014). The
+  wave counts offers whose message is queued or sent; the send job, holding
+  the person's lock and then the shift's, counts the others that went, and
+  withdraws an offer that would be over (`shift_monitor.over_the_limit`).
+  An agency with no limit takes no lock there. The window is any 24 hours
+  from when the offer was made, never a calendar day.
+- **A rule checked after a run is judged by the rules its step names**
+  (`simulator.rules_by_version`, `rulebook.rules_at`), never by the rules
+  now. Each version is rebuilt by taking changes back from the rules now,
+  so a comparison with a change's old value can never fail: compare its new
+  value with what the next change found.
+- **A test that waits on a lock says what has not happened yet.** "The
+  action has not finished" passed with the lock taken out of
+  `over_the_limit`: the send had gone, and something after it was what
+  waited. Assert the state the lock protects (the message is still queued),
+  then let go (spec 013, break m18).
+- **A by-hand case says that exactly one rule speaks.** The first by-hand
+  case for I33 put a second offer into a wave of one and broke I32 as well
+  (`tests/test_rules_checked.py`, `broken`). And where it can, the broken
+  state is made by the product's own code with one guard taken away
+  (`never_quiet`), so the step types and keys a rule reads are the ones the
+  product writes: a rule that reads a name nothing writes passes for ever.
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -560,9 +609,50 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   `docker compose exec -T app python -` over SSH and print numbers only.
   The app's role cannot read `alembic_version`; ask
   `to_regclass('public.<table>')` for whether a migration has run.
-- **Spec 013, the rulebook, is written and not approved**
-  (`docs/specs/013-the-rulebook.md`, 27 Dec 2026, not committed). Five
-  choices are the owner's. No code before the approval.
+- **Week 9, second part, built and committed 27 Dec 2026, not pushed, not
+  deployed (spec 013, approved that day):** the rulebook. `rulebook.py`
+  (the rules as one checked value, the check, the history, the save), the
+  shift monitor and the four care readers reading it, the front desk's
+  stamped steps, a limit on offers to one caregiver (`ranking.over_limit`,
+  `shift_monitor.over_the_limit`, the send job, migration 0014), three
+  endpoints under `/api/rules`, a simulated owner who changes rules
+  (`sim_rules.py`), rules I32 to I36, I11 and I13 judged by the rules in
+  force, `run_simulation.py --rules`. No screen: the brief for one is the
+  last section of `docs/learn/week-9-second-half-debrief.md`, and is the
+  other session's once the owner agrees it. Section 7 of the spec has what
+  changed while building, the migration first. **Push and deploy only when
+  the owner asks**; the deploy runs migration 0014 on the live
+  database for the first time, and check 393 is made after it.
+- **Deliberate breaks, spec 013:** 119 made, 113 noticed, five not (each
+  has a test now, seen failing against its break: the send job's count
+  without the shift's lock, an office that closes at the hour it opens, the
+  cancelled message's reason, I33 judged by the wave's rules alone, a
+  refusal written down as the wrong kind) and one that nothing can notice
+  (the early way out of `over_the_limit` for an offer already answered; the
+  `UPDATE` after it has the same condition; it stays, with a comment).
+- **"The published file comes out the same" cannot be asked of a file made
+  with three workers.** The coordinator's 300 differed from its published
+  file on 38 lines on the new code and on 37 on the code of the last commit
+  (27 Dec 2026). When such a file differs, run the old code once as a
+  control before reading anything into it; the exact check is one worker
+  and `scripts/timelines.py`. The plain 2,000, the front desk's 300 and the
+  recruiter's 300 do come out line for line.
+- **Checked 27 Dec 2026 (spec 013), before the commit:** 3,005 tests pass;
+  the 300 plain and 300 care timelines are the same event for event as
+  before the rulebook, quiet and beside 187 `VACUUM`s; 300 agencies with
+  rules changing broke no rule, every rule was changed, 933 bad, stale or
+  clashing changes were refused and none saved. In those runs 171 offers
+  brought a caregiver exactly to the limit and the send job's second look
+  withdrew none: that race has only ever been put in place by hand.
+- **The API does not say when a change of a rule takes effect** (the
+  spec's section 3.4 does). A screen that should say it gets the sentence
+  from the API first.
+- **An offer made before migration 0014 names no message and is never
+  counted against a limit.** A limit set within a day of the deploy
+  undercounts for that day.
+- **`build_agency(db, tenant, start)` does not move the clock to `start`.**
+  The `tenant` fixture's clock is where it was made. A test that wants
+  night calls `agency.advance`.
 - **An app on a database without migration 0013 takes no job.** Its
   worker logs "could not start after a silence" and tries again until the
   table is there. `./scripts/dev-db.sh start` migrates every time, and the

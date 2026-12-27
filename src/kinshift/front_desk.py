@@ -82,6 +82,9 @@ class Facts:
     areas: tuple[str, ...]
     zone: ZoneInfo
     lead_seconds: float = CALLBACK_LEAD_SECONDS
+    # Which version of the agency's rulebook these were read from (spec 013):
+    # 0 until the owner changes a rule.
+    version: int = 0
 
 
 def facts_from(settings: Mapping[str, Any], timezone: str) -> Facts:
@@ -93,6 +96,7 @@ def facts_from(settings: Mapping[str, Any], timezone: str) -> Facts:
         areas=tuple(settings.get("areas_served") or ()),
         zone=ZoneInfo(timezone),
         lead_seconds=float(settings.get("callback_lead_seconds", CALLBACK_LEAD_SECONDS)),
+        version=int(settings.get("rules_version") or 0),
     )
 
 
@@ -491,6 +495,11 @@ async def handle_turn(conn: AsyncConnection, tenant_id: UUID, conversation_id: U
     else:
         await save(move)
 
+    # A step that depends on the agency's rules (a price, the times, an area
+    # not served) says which version it read, once the owner has changed any:
+    # the simulator judges it by the rules then, not the rules now (spec 013).
+    rules = {"rules": facts.version} if facts.version else {}
+
     async def step(type: str, reason: str, **data: Any) -> None:
         await enquiries.step(conn, tenant_id, row.id, person_id, type, reason, **data)
 
@@ -501,15 +510,15 @@ async def handle_turn(conn: AsyncConnection, tenant_id: UUID, conversation_id: U
     if move.quote is not None:
         hours, amount = move.quote
         await step("enquiry.quoted", "Told the price from the rate card",
-                   hours=hours, amount=amount, line=rate_line(hours, amount))
+                   hours=hours, amount=amount, line=rate_line(hours, amount), **rules)
     if move.kind == "offer":
         await step("enquiry.times_offered", move.reason,
-                   times=[time.isoformat() for time in move.enquiry.offered])
+                   times=[time.isoformat() for time in move.enquiry.offered], **rules)
     elif move.kind == "book":
         await step("enquiry.booked", move.reason,
                    callback_at=move.enquiry.callback_at.isoformat())
     elif move.kind == "not_served":
-        await step("enquiry.closed", move.reason, outcome="not_served")
+        await step("enquiry.closed", move.reason, outcome="not_served", **rules)
     elif move.kind == "hand_over":
         await events.record(
             conn, tenant_id, "owner.notified",

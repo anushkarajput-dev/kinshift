@@ -37,6 +37,7 @@ from kinshift import (
     sim_families,
     sim_owner,
     sim_reports,
+    sim_rules,
     spend,
     tenants,
 )
@@ -411,6 +412,7 @@ def build(
         "sim_reply": sim.sim_reply,
         "sim_say": sim.sim_say,
         "sim_owner": sim_owner.act,
+        "sim_rules": sim_rules.act,
         "sim_family": sim_families.act,
         "sim_applicant": sim_applicants.act,
     }
@@ -644,6 +646,25 @@ async def _send(conn: AsyncConnection, job: Job, worded: Worded | None = None,
             subject_type="message",
             subject_id=str(row.id),
             reason="A person has taken over this chat",
+            data={"conversation_id": str(row.conversation_id)},
+        )
+        return
+
+    # An offer to someone who has been sent the agency's limit already is
+    # withdrawn here, unsent: this is where one person's sends are in a line
+    # (spec 013, section 3.5).
+    if not row.by_owner and await shift_monitor.over_the_limit(
+            conn, job.tenant_id, person_id, row.id):
+        await conn.execute(
+            text("UPDATE messages SET status = 'cancelled' WHERE id = :id"), {"id": row.id}
+        )
+        await events.record(
+            conn,
+            job.tenant_id,
+            "message.cancelled",
+            subject_type="message",
+            subject_id=str(row.id),
+            reason="They are at the agency's limit on offers to one caregiver",
             data={"conversation_id": str(row.conversation_id)},
         )
         return

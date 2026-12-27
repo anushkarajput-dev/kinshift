@@ -28,6 +28,7 @@ from kinshift import (
     gateway,
     jobs,
     router,
+    rulebook,
 )
 from kinshift.care_reading import FamilyRead
 from kinshift.care_weekly import Weekly
@@ -75,15 +76,16 @@ async def set_line(conn: AsyncConnection, tenant_id: UUID, case_id: UUID,
                            delay_seconds=wait_seconds)
 
 
-def _until_six(now: datetime, zone: ZoneInfo) -> float:
-    """Seconds from now until the next 6:00 in the agency's own time."""
-    from kinshift.shift_monitor import QUIET_UNTIL_HOUR
-
-    local = now.astimezone(zone)
-    six = local.replace(hour=QUIET_UNTIL_HOUR, minute=0, second=0, microsecond=0)
-    if six <= local:
-        six += timedelta(days=1)
-    return (six - local).total_seconds()
+def until_morning(now: datetime, rules: rulebook.Rules) -> float:
+    """Seconds from now until the quiet hours next end, in the agency's own
+    time: six in the morning unless the agency changed it. What is moved to
+    the morning keeps this time, whatever the rule is changed to afterwards
+    (spec 013, section 3.4)."""
+    local = now.astimezone(rules.zone)
+    morning = local.replace(hour=rules.quiet_until, minute=0, second=0, microsecond=0)
+    if morning <= local:
+        morning += timedelta(days=1)
+    return (morning - local).total_seconds()
 
 
 async def line_due(conn: AsyncConnection, tenant_id: UUID, case_id: UUID, *,
@@ -119,7 +121,8 @@ async def line_due(conn: AsyncConnection, tenant_id: UUID, case_id: UUID, *,
         await events.record(
             conn, tenant_id, type, subject_type="case", subject_id=str(case_id), reason=reason,
             data={"case_id": str(case_id), "shift_id": str(found.shift_id),
-                  "family_id": str(shift.family_id) if shift.family_id else None, **more},
+                  "family_id": str(shift.family_id) if shift.family_id else None, **more,
+                  **shift.rules.stamp_at(shift.now)},
         )
 
     if case.status != "open":
@@ -140,9 +143,8 @@ async def line_due(conn: AsyncConnection, tenant_id: UUID, case_id: UUID, *,
                    "The family was not told: the owner holds their chat")
         return
     hour = shift.now.astimezone(shift.zone).hour
-    quiet = hour >= shift_monitor.QUIET_FROM_HOUR or hour < shift_monitor.QUIET_UNTIL_HOUR
-    if quiet and not moved:
-        wait = _until_six(shift.now, shift.zone)
+    if shift.rules.quiet(hour) and not moved:
+        wait = until_morning(shift.now, shift.rules)
         await conn.execute(
             text("UPDATE cases SET family_line_due_at = tenant_now(:t) + make_interval(secs => :w) "
                  "WHERE id = :c"),
@@ -150,7 +152,8 @@ async def line_due(conn: AsyncConnection, tenant_id: UUID, case_id: UUID, *,
         )
         await jobs.enqueue(conn, tenant_id, "care_family_line",
                            {"case_id": str(case_id), "moved": True}, delay_seconds=wait)
-        await step("care.line_moved", "Quiet hours: the family's line waits until six")
+        await step("care.line_moved", "Quiet hours: the family's line waits until "
+                                      + rulebook.morning_word(shift.rules))
         return
     language = (
         await conn.execute(text("SELECT language FROM people WHERE id = :p"),

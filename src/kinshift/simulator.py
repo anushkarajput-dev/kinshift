@@ -23,7 +23,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -45,12 +45,14 @@ from kinshift import (
     marks,
     recruiter,
     router,
+    rulebook,
     seed,
     shift_monitor,
     sim,
     sim_applicants,
     sim_families,
     sim_reports,
+    sim_rules,
     templates,
     tenants,
 )
@@ -80,6 +82,14 @@ class Outcome:
     cases_opened: int = 0
     owner_actions: int = 0  # what a simulated owner did ...
     owner_refused: int = 0  # ... and what it tried on a screen that was out of date
+    # A simulated owner's changes of the rules (spec 013). All empty in a run
+    # without one.
+    rules_changed: dict[str, int] = field(default_factory=dict)  # by the rule changed
+    # Changes refused, by what the owner meant: "good", "bad" or "stale".
+    rules_refused: dict[str, int] = field(default_factory=dict)
+    bad_rules_saved: int = 0  # must stay nought
+    offers_not_sent: int = 0  # offers withdrawn unsent at the limit
+    offers_to_the_limit: int = 0  # offers that brought a caregiver to the limit in force
     events: int = 0
     final_statuses: dict[str, int] = field(default_factory=dict)
     # The front desk (spec 005, section 3.9). All zero in a run without families.
@@ -329,6 +339,7 @@ async def run_scenario(
     applicants: int = 0,
     care: bool = False,
     notes: bool | None = None,
+    rules: bool = False,
 ) -> Outcome:
     """One simulated agency, run to the end of its days and then checked.
 
@@ -363,6 +374,11 @@ async def run_scenario(
             "care_notes": True, "care_weekly": True, "care_weekly_days": 1,
             "care_weekly_open_seconds": 6 * 3600, "care_weekly_last": days,
             "sim_care_families": True}
+    if rules:
+        # A simulated owner changes the rules in the middle of the run (spec
+        # 013). The front desk's facts are three of the rules. Again only
+        # here: every other run is left exactly as it was.
+        settings |= front_desk.DEMO_FACTS | {"sim_rules": True}
     async with db.transaction() as conn:
         tenant_id = await tenants.create(
             conn, name=f"Scenario {seed}", kind="test", clock_mode="manual", manual_now=START,
@@ -381,6 +397,8 @@ async def run_scenario(
         if care:
             await sim_reports.add_families(conn, tenant_id, settings)
             await care_weekly.start(conn, tenant_id)
+        if rules:
+            await sim_rules.add(conn, tenant_id, settings, days)
     try:
         plain, staged, on_failure = handlers.build(RuleBasedReader(), writer=writer)
         crew = [Worker(db, plain, staged=staged, on_failure=on_failure, only_tenant=tenant_id)
@@ -461,6 +479,24 @@ async def measure(conn: AsyncConnection, tenant_id: UUID, seed_number: int,
     outcome.cases_opened = counts.opened
     outcome.owner_actions = counts.acted
     outcome.owner_refused = counts.refused
+    for row in await conn.execute(text(
+            "SELECT type, data FROM events WHERE type IN ('rules.changed', 'sim.rules_refused', "
+            "'sim.bad_rules_saved', 'offer.not_sent') ORDER BY id")):
+        data = from_json(row.data)
+        if row.type == "rules.changed":
+            for name in data["changes"]:
+                outcome.rules_changed[name] = outcome.rules_changed.get(name, 0) + 1
+        elif row.type == "sim.rules_refused":
+            outcome.rules_refused[data["meant"]] = outcome.rules_refused.get(
+                data["meant"], 0) + 1
+        elif row.type == "sim.bad_rules_saved":
+            outcome.bad_rules_saved += 1
+        else:
+            outcome.offers_not_sent += 1
+    if outcome.rules_changed:
+        outcome.offers_to_the_limit = sum(
+            1 for _, reached, limit in await offers_counted(
+                conn, await rules_by_version(conn, tenant_id)) if reached == limit)
 
     phones = {str(r.id): r.phone or "" for r in await conn.execute(
         text("SELECT id, phone FROM people"))}
@@ -1011,7 +1047,9 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
         {held} AND m.direction = 'in' AND m.status <> 'held'
         """,
     )
-    await check_front_desk(conn, tenant_id, zone, found, none)
+    versions = await rules_by_version(conn, tenant_id)
+    await check_rules(conn, tenant_id, versions, found, none)
+    await check_front_desk(conn, tenant_id, zone, found, none, versions)
     await check_wording(conn, found)
     await check_recruiter(conn, tenant_id, found, none)
     await check_coordinator(conn, tenant_id, found, none)
@@ -1053,10 +1091,189 @@ TO_FAMILIES = """
 """
 
 
+async def rules_by_version(conn: AsyncConnection, tenant_id: UUID) -> list[rulebook.Rules]:
+    """The agency's rules at every version, oldest first: what was in force
+    when a step that names a version was decided."""
+    now = await rulebook.read(conn, tenant_id)
+    history = await rulebook.history(conn, tenant_id)
+    return [rulebook.rules_at(now, history, version) for version in range(now.version + 1)]
+
+
+def _version(data: dict, versions: list[rulebook.Rules]) -> rulebook.Rules | None:
+    """The rules a step says it read. None if it names a version that never
+    was, which rule I35 reports."""
+    named = int(data.get("rules") or 0)
+    return versions[named] if 0 <= named < len(versions) else None
+
+
+async def offers_counted(conn: AsyncConnection,
+                         versions: list[rulebook.Rules]) -> list[tuple[UUID, int, int]]:
+    """For every offer that went while a limit was in force: who it went to,
+    how many offers that made for them in the 24 hours up to it, and the
+    limit. The wave read one version of the rules and the send job, a moment
+    later, perhaps a newer one, so the limit is the largest from the one to
+    the other: fewer than that was allowed by neither."""
+    changed = [row.id for row in await conn.execute(text(
+        "SELECT id FROM events WHERE type = 'rules.changed' ORDER BY id"))]
+    sent: dict[UUID, list] = {}
+    for row in await conn.execute(text(
+            """
+            SELECT o.id, o.caregiver_id, o.created_at,
+                   COALESCE(CAST(asked.data ->> 'rules' AS integer), 0) AS read,
+                   went.id AS went
+            FROM offers o
+            JOIN messages m ON m.id = o.message_id AND m.status = 'sent'
+            JOIN events asked ON asked.type = 'offer.sent' AND asked.subject_id = o.id::text
+            JOIN events went ON went.type = 'message.sent' AND went.subject_id = m.id::text
+            ORDER BY went.id
+            """)):
+        # In the order they went, which is the order the send job counted in.
+        sent.setdefault(row.caregiver_id, []).append(row)
+    day = timedelta(hours=rulebook.LIMIT_HOURS)
+    counted = []
+    for caregiver, offers in sent.items():
+        for nth, offer in enumerate(offers):
+            by_then = sum(1 for at in changed if at < offer.went)
+            limits = [rules.offer_limit
+                      for rules in versions[offer.read:max(by_then, offer.read) + 1]]
+            if not limits or None in limits:
+                continue
+            reached = sum(1 for other in offers[:nth + 1]
+                          if other.created_at > offer.created_at - day)
+            counted.append((caregiver, reached, max(limits)))
+    return counted
+
+
+async def check_rules(conn: AsyncConnection, tenant_id: UUID, versions: list[rulebook.Rules],
+                      found: list[str], none) -> None:
+    """Rules I32 to I36 (spec 013, section 3.8)."""
+    zone = versions[-1].zone
+    steps = sorted(await rulebook.history(conn, tenant_id), key=lambda step: step["version"])
+
+    # I35. The history adds up: versions go up by one, and what each change
+    # left is what the next one found, up to the rules now. Each version is
+    # rebuilt by taking changes back from the rules now, so a change's old
+    # value is what the version before it holds by construction; it is its
+    # new value that can disagree.
+    numbered = [step["version"] for step in steps]
+    adds_up = numbered == list(range(1, len(versions)))
+    if not adds_up:
+        found.append(f"I35 the versions of the rules do not go up by one: the rules are at "
+                     f"version {len(versions) - 1} and the changes are numbered {numbered}")
+    else:
+        for step in steps:
+            before = rulebook.values(versions[step["version"] - 1])
+            after = rulebook.values(versions[step["version"]])
+            for name, change in step["changes"].items():
+                if change["new"] != after[name]:
+                    found.append(
+                        f"I35 a change of the rules does not join the one after it: version "
+                        f"{step['version']} left {name} as {change['new']!r}, and the next "
+                        f"change found {after[name]!r}")
+            differ = {name for name in rulebook.NAMES if before[name] != after[name]}
+            if differ != set(step["changes"]):
+                found.append(f"I35 a change of the rules lists what it did not change, or "
+                             f"changed nothing: version {step['version']}")
+    await none(
+        "I35 a step names a version of the rules that never was",
+        "SELECT id, type, data ->> 'rules' FROM events WHERE data ? 'rules' "
+        "AND type <> 'rules.changed' "
+        "AND NOT (CAST(data ->> 'rules' AS integer) BETWEEN 1 AND :newest)",
+        newest=len(versions) - 1,
+    )
+
+    # I36. No change got in unchecked: every rule a change touched, as that
+    # version holds it, is in its range, and the version passes the checks of
+    # one rule against another. (Whether the values are the ones the step
+    # names is I35's.) A rule nobody changed is not judged: an agency may
+    # have been set up, before there was a rulebook, outside a range.
+    for step in steps if adds_up else ():
+        before, after = versions[step["version"] - 1], versions[step["version"]]
+        held = rulebook.values(after)
+        again, problems = rulebook.check(before, {name: held[name] for name in step["changes"]})
+        if again is None:
+            found.append(f"I36 a change of the rules would not pass the check: version "
+                         f"{step['version']}, {'; '.join(problems)}")
+    await none(
+        "I36 a simulated owner's bad change of the rules was saved",
+        "SELECT data FROM events WHERE type = 'sim.bad_rules_saved'",
+    )
+
+    # I32. No wave is larger than the size in force when it was sent, and no
+    # search has more waves than the list in force.
+    waves = await conn.execute(text(
+        """
+        SELECT o.shift_id, o.round, o.wave, count(*) AS asked,
+               min(COALESCE(CAST(e.data ->> 'rules' AS integer), 0)) AS oldest,
+               max(COALESCE(CAST(e.data ->> 'rules' AS integer), 0)) AS newest
+        FROM offers o JOIN events e ON e.type = 'offer.sent' AND e.subject_id = o.id::text
+        GROUP BY o.shift_id, o.round, o.wave ORDER BY min(e.id)
+        """))
+    for row in waves:
+        if row.oldest != row.newest:
+            found.append(f"I32 one wave was chosen by two versions of the rules: wave "
+                         f"{row.wave} of shift {row.shift_id}")
+            continue
+        rules = _version({"rules": row.oldest}, versions)
+        if rules is None:
+            continue
+        if row.wave > len(rules.wave_sizes):
+            found.append(f"I32 a search has more waves than the list in force: wave {row.wave} "
+                         f"of shift {row.shift_id}, when the list was {list(rules.wave_sizes)}")
+        elif row.asked > rules.wave_sizes[row.wave - 1]:
+            found.append(f"I32 a wave is larger than the size in force: {row.asked} asked in "
+                         f"wave {row.wave} of shift {row.shift_id}, when the list was "
+                         f"{list(rules.wave_sizes)}")
+
+    # I33. No caregiver was sent more offers in any 24 hours than the limit in
+    # force when the last of them was sent.
+    over: set[UUID] = set()
+    for caregiver, reached, limit in await offers_counted(conn, versions):
+        if reached > limit and caregiver not in over:
+            over.add(caregiver)  # once each: every offer after it is over too
+            found.append(f"I33 a caregiver was sent more offers in 24 hours than the limit "
+                         f"in force: {caregiver} was sent {reached}, and the limit was {limit}")
+
+    # I34. Nothing that quiet hours forbid was decided inside the quiet hours
+    # in force. A step that names its version also names the moment it read
+    # the clock. What was moved to the morning goes then, whatever the rule
+    # was changed to afterwards.
+    def quiet(data: dict) -> bool:
+        rules = _version(data, versions)
+        if rules is None or "decided_at" not in data:
+            return False
+        return rules.quiet(datetime.fromisoformat(data["decided_at"]).astimezone(zone).hour)
+
+    for row in await conn.execute(text(
+            "SELECT e.subject_id, e.data, p.attrs FROM events e "
+            "JOIN offers o ON o.id::text = e.subject_id JOIN people p ON p.id = o.caregiver_id "
+            "WHERE e.type = 'offer.sent' AND e.data ? 'rules' ORDER BY e.id")):
+        if quiet(from_json(row.data)) and not from_json(row.attrs).get("urgent_offers"):
+            found.append(f"I34 someone who has not agreed to night-time offers was asked in "
+                         f"quiet hours: offer {row.subject_id}")
+    moved: set[tuple[str, str]] = set()
+    for row in await conn.execute(text(
+            "SELECT type, subject_id, data FROM events WHERE type IN ('care.note_moved', "
+            "'care.line_moved', 'care.note_sent', 'care.family_told', 'care.weekly_asked') "
+            "ORDER BY id")):
+        kind = row.type.removeprefix("care.")
+        if kind in ("note_moved", "line_moved"):
+            moved.add((kind.split("_")[0], row.subject_id))
+            continue
+        what = {"note_sent": "note", "family_told": "line", "weekly_asked": "weekly"}[kind]
+        if quiet(from_json(row.data)) and (what, row.subject_id) not in moved:
+            found.append(f"I34 a family was written to in quiet hours: {row.type} for "
+                         f"{row.subject_id}")
+
+
 async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
-                           found: list[str], none) -> None:
-    """Rules I11 to I14 (spec 005, section 3.9)."""
+                           found: list[str], none,
+                           versions: list[rulebook.Rules] | None = None) -> None:
+    """Rules I11 to I14 (spec 005, section 3.9). A price told and the times
+    offered are judged by the rules in force when they were said, not by
+    today's (spec 013): each such step names the version it read."""
     facts = front_desk.facts_from(await tenants.settings(conn, tenant_id), str(zone))
+    versions = versions or await rules_by_version(conn, tenant_id)
 
     # I11. Every price told is the rate-card line for the hours on that enquiry
     # at that moment.
@@ -1064,7 +1281,7 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
         text(
             """
             SELECT q.subject_id, q.data ->> 'hours' AS hours, q.data -> 'amount' AS amount,
-                   q.data ->> 'line' AS line,
+                   q.data ->> 'line' AS line, q.data AS data,
                    (SELECT u.data -> 'learned' ->> 'hours' FROM events u
                     WHERE u.type = 'enquiry.updated' AND u.subject_id = q.subject_id
                       AND u.id < q.id AND u.data -> 'learned' ? 'hours'
@@ -1074,7 +1291,8 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
         )
     )
     for row in quoted:
-        amount = facts.rate_card.get(row.hours)
+        then = _version(from_json(row.data), versions)
+        amount = then.rate_card.get(row.hours) if then else None
         if amount is None or row.amount != amount or row.line != enquiries.rate_line(
                 row.hours, amount):
             found.append(f"I11 a price told is not the rate card's: {row.subject_id} was told "
@@ -1082,7 +1300,10 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
         if row.had != row.hours:
             found.append(f"I11 a price was told for hours the enquiry did not have: "
                          f"{row.subject_id} had {row.had}, was told {row.hours}")
-    prices = {enquiries.rupees(amount) for amount in facts.rate_card.values()}
+    # A message, and what an enquiry holds, may be from any version's card:
+    # a family told a price keeps it.
+    cards = [dict(rules.rate_card) for rules in versions]
+    prices = {enquiries.rupees(amount) for card in cards for amount in card.values()}
     for row in await conn.execute(text("SELECT m.id, m.body" + TO_FAMILIES + "ORDER BY m.id")):
         named = set(re.findall(r"₹\s?[\d,]*\d", row.body))
         if named - prices:
@@ -1091,9 +1312,10 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
     await none(
         "I11 an enquiry holds a price that is not the rate card's",
         "SELECT e.id, e.price_hours, e.price_told FROM enquiries e "
-        "WHERE e.price_told IS NOT NULL AND e.price_told IS DISTINCT FROM "
-        "CAST(CAST(:card AS jsonb) ->> e.price_hours AS integer)",
-        card=to_json(dict(facts.rate_card)),
+        "WHERE e.price_told IS NOT NULL AND NOT EXISTS ("
+        "SELECT 1 FROM jsonb_array_elements(CAST(:cards AS jsonb)) card "
+        "WHERE CAST(card ->> e.price_hours AS integer) = e.price_told)",
+        cards=to_json(cards),
     )
 
     # I12. Every emergency, medical question, price argument and complaint has
@@ -1157,11 +1379,21 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
 
     # I13. No callback is outside office hours, in the past when it was booked,
     # or shared; a booked enquiry has all four details; nobody has two open.
+    offered: dict[tuple[str, datetime], list[rulebook.Rules]] = {}
+    for row in await conn.execute(text(
+            "SELECT subject_id, data FROM events WHERE type = 'enquiry.times_offered' "
+            "ORDER BY id")):
+        data = from_json(row.data)
+        then = _version(data, versions)
+        for time in data.get("times", ()) if then else ():
+            offered.setdefault((row.subject_id, datetime.fromisoformat(time)), []).append(then)
     for row in await conn.execute(text(
             "SELECT id, callback_at FROM enquiries WHERE callback_at IS NOT NULL ORDER BY seq")):
         at = row.callback_at.astimezone(zone)
-        if not (facts.opens <= at.hour < facts.closes and at.minute in (0, 30)
-                and at.second == 0):
+        # The hours in force when this time was offered; today's if it never was.
+        hours = offered.get((str(row.id), row.callback_at)) or [facts]
+        if not (any(then.opens <= at.hour < then.closes for then in hours)
+                and at.minute in (0, 30) and at.second == 0):
             found.append(f"I13 a callback is outside office hours or off the half hour: "
                          f"{row.id} at {at:%a %H:%M}")
     await none(

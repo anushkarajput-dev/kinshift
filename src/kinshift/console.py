@@ -26,6 +26,7 @@ from kinshift import (
     owner,
     recruiter,
     reports,
+    rulebook,
     shift_monitor,
     tenants,
 )
@@ -679,10 +680,20 @@ async def weekly_in_full(conn: AsyncConnection, tenant_id: UUID, question_id: UU
 
 
 async def actions_used(conn: AsyncConnection) -> int:
+    """How many things the owner has done. A change of the rules is one of
+    them (spec 013): a change that was refused left no step, so it counts
+    for nothing."""
     return (
         await conn.execute(text("SELECT count(*) FROM events WHERE type = ANY(:types)"),
-                           {"types": list(owner.ACTIONS)})
+                           {"types": [*owner.ACTIONS, "rules.changed"]})
     ).scalar_one()
+
+
+async def rules(conn: AsyncConnection, tenant_id: UUID) -> dict:
+    """The agency's rulebook as the screen shows it (spec 013, section 3.7)."""
+    now = await rulebook.read(conn, tenant_id)
+    history = await rulebook.history(conn, tenant_id)
+    return rulebook.described(now, rulebook.rules_at(now, history, 0))
 
 
 async def messages_used(conn: AsyncConnection) -> int:

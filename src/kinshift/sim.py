@@ -245,11 +245,15 @@ async def sim_reply(conn: AsyncConnection, job: Job) -> None:
     offer_id = UUID(job.payload["offer_id"])
     row = (
         await conn.execute(
-            text("SELECT caregiver_id, shift_id FROM offers WHERE id = :o"), {"o": offer_id}
+            text("SELECT o.caregiver_id, o.shift_id, m.status AS message FROM offers o "
+                 "LEFT JOIN messages m ON m.id = o.message_id WHERE o.id = :o"),
+            {"o": offer_id}
         )
     ).first()
     if row is None:
         return
+    if row.message == "cancelled":
+        return  # they answer only an offer that reached them (spec 013, 3.5)
     settings = await tenants.settings(conn, job.tenant_id)
     # The hard-case demo fixes the answer; otherwise it is this person's habit.
     intent = job.payload.get("say") or answer_to_offer(

@@ -340,7 +340,7 @@ async def test_check_322_the_demo_is_refused_in_a_sentence_at_night(
 
         assert pressed.status_code == 409
         assert pressed.json()["detail"] == (
-            "It is night in this sandbox. A family is not written to between 9 pm and 6 am.")
+            "It is night in this sandbox. A family is not written to between 10 pm and 6 am.")
         assert (await visitor.get("/api/weekly-questions")).json() == []
 
 

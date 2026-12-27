@@ -334,9 +334,49 @@ def coordinator_report(outcomes: list[Outcome], runs: int, first_seed: int, seco
     return lines
 
 
+def rules_report(outcomes: list[Outcome], runs: int, first_seed: int,
+                 seconds: float) -> list[str]:
+    """A simulated owner changing the rules in the middle of every run, with
+    an owner, twelve families and the care coordinator all on (spec 013,
+    check 388). It only prints: no results file is about this."""
+    from kinshift import rulebook
+
+    def summed(name: str) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for outcome in outcomes:
+            for key, count in getattr(outcome, name).items():
+                found[key] = found.get(key, 0) + count
+        return found
+
+    broken = [o for o in outcomes if o.violations]
+    changed, refused = summed("rules_changed"), summed("rules_refused")
+    never = [name for name in rulebook.NAMES if not changed.get(name)]
+    lines = [
+        f"With the rules changing: {runs} agencies (seeds {first_seed} to "
+        f"{first_seed + runs - 1}) with three workers in {seconds:.0f} seconds.",
+        f"Runs that broke a rule: {len(broken)} of {runs}.",
+        "Good changes saved, by rule: "
+        + ", ".join(f"{name} {changed.get(name, 0)}" for name in rulebook.NAMES) + ".",
+        f"Rules never changed in any run: {', '.join(never) or 'none'}.",
+        f"Changes refused: {refused.get('bad', 0)} bad on purpose, {refused.get('stale', 0)} "
+        f"from an old reading, {refused.get('good', 0)} good in themselves that clashed with "
+        "another rule or met a newer version.",
+        f"Bad changes saved: {sum(o.bad_rules_saved for o in outcomes)}.",
+        f"Offers that brought a caregiver to the limit in force: "
+        f"{sum(o.offers_to_the_limit for o in outcomes)}; withdrawn unsent at the limit by "
+        f"the send job: {sum(o.offers_not_sent for o in outcomes)}.",
+        f"Shifts that needed cover: {sum(o.needed_cover for o in outcomes)}; ended with a "
+        f"caregiver: {sum(o.covered for o in outcomes)}. Enquiries: "
+        f"{sum(o.enquiries for o in outcomes)}.",
+    ]
+    lines += [f"- seed {o.seed}: {'; '.join(o.violations)}" for o in broken[:50]]
+    lines.append("Not written to any results file.")
+    return lines
+
+
 async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
                front_desk: bool = False, recruiter: bool = False,
-               coordinator: bool = False) -> None:
+               coordinator: bool = False, rules: bool = False) -> None:
     db = Database(Settings().database_url)
     gate = asyncio.Semaphore(parallel)
     started = time.perf_counter()
@@ -344,15 +384,19 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
     async def one(seed: int) -> Outcome:
         async with gate:
             return await run_scenario(
-                db, seed, owner=owner,
-                workers=3 if owner or front_desk or recruiter or coordinator else 1,
-                families=FAMILIES if front_desk else 0,
-                applicants=APPLICANTS if recruiter else 0, care=coordinator)
+                db, seed, owner=owner or rules,
+                workers=3 if owner or front_desk or recruiter or coordinator or rules else 1,
+                families=FAMILIES if front_desk or rules else 0,
+                applicants=APPLICANTS if recruiter else 0, care=coordinator or rules,
+                rules=rules)
 
     outcomes = await asyncio.gather(*(one(first_seed + n) for n in range(runs)))
     await db.dispose()
     seconds = time.perf_counter() - started
 
+    if rules:
+        print("\n".join(rules_report(outcomes, runs, first_seed, seconds)))
+        return
     if coordinator:
         lines = coordinator_report(outcomes, runs, first_seed, seconds, owner)
         print("\n".join(lines))
@@ -463,6 +507,9 @@ if __name__ == "__main__":
                         help="add simulated applicants; writes docs/results/recruiter.md")
     parser.add_argument("--coordinator", action="store_true",
                         help="turn reports on; writes docs/results/coordinator.md")
+    parser.add_argument("--rules", action="store_true",
+                        help="a simulated owner changes the rules, with an owner, families "
+                             "and care all on; prints, and writes no file")
     args = parser.parse_args()
     asyncio.run(main(args.runs, args.first_seed, args.parallel, args.owner, args.front_desk,
-                     args.recruiter, args.coordinator))
+                     args.recruiter, args.coordinator, args.rules))
