@@ -1,0 +1,17 @@
+{
+ "model": "openai/gpt-oss-120b",
+ "answers": {
+  "f625ff3919a1554553b7347a4158925ed560e42ecc985275dccd25b8ee4aaf2a": "5 Jan, 8:30 pm ki visit mein [CAREGIVER] ne [CLIENT] ke saath kaam kiya: check-in 8:25 pm, check-out 7:30 am.",
+  "435458be901bb4cb9c3f7aed8ce2e2dd04affdab5fb3d234d73643e9bab44844": "5 Jan, 8:30 pm ki visit mein [CAREGIVER] ne [CLIENT] ke saath kaam kiya: check-in 8:25 pm, check-out 7:30 am. Unhone bataya ki visit roz jaisi rahi.",
+  "4515b87597d5d844d4ecf7be912b7291b2d6c670054f9168c7c6df3502eeb975": "5 Jan, 8:30 pm ki visit mein [CAREGIVER] [CLIENT] ke saath the: check‑in 8:25 pm, check‑out 8:30 am.",
+  "9c39a05e3793605e412f726413200754d5fe62d9908b6d8c8bc1b77097fb4fc2": "5 Jan, 8:30 pm ki visit mein [CAREGIVER] ne [CLIENT] ke liye aaya, check-in 8:25 pm, check-out 8:30 am; unhone bataya ki visit roz jaisi rahi.",
+  "e386da20595b4df60a0f8c85d8c9bc74d35db7db6d769f62d9579fd7e80ddfea": "[CAREGIVER] was with [CLIENT] for the visit of 5 Jan, 8:30 pm, checked in at 8:25 pm, left at 7:30 am.",
+  "1f1319f9a519458771407f4cd0b8f57433176a4e7b53a8dc6b229c38027a5f7e": "[CAREGIVER] was with [CLIENT] for the visit of 5 Jan, 8:30 pm, checked in at 8:25 pm, left at 7:30 am, and told us the visit went as usual and everything asked for was done.",
+  "c364f30ee3814ff8f635c003511332adf4f07da64a37b33c2a3cd291a64290bf": "[CAREGIVER] was with [CLIENT] for the visit of 5 Jan, 8:30 pm: checked in at 8:25 pm. The visit was booked until 8:30 am.",
+  "e03d925e0b5f7a2c89c9952b857e1af16835321059a6fcceba0f93090c050de5": "[CAREGIVER] was with [CLIENT] for the visit of 5 Jan, 8:30 pm, checked in at 8:25 pm, and told us the visit went as usual and everything asked for was done. The visit was booked until 8:30 am.",
+  "3ec72fac9b39f3ec818eac00728fa4dd9bf044e073aab2af2e77a2b6247eb670": "5 Jan, 8:30 pm को हुई विज़िट में [CAREGIVER] ने [CLIENT] के साथ रहें, चेक‑इन 8:25 pm पर, चेक‑आउट 7:30 am पर।",
+  "ee8250e8acc5e256ab0719abbc95240b2230578a592946c9fc38e4c6d0199c87": "5 Jan, 8:30 pm की विज़िट में [CAREGIVER] ने [CLIENT] के साथ काम किया: चेक‑इन 8:25 pm, चेक‑आउट 7:30 am। उन्होंने बताया कि विज़िट रोज़ जैसी रही।",
+  "d5d437d135d012785ff123fdf7ea0b1a55f992121bb590beaff6bd1902fc1360": "5 Jan, 8:30 pm की विज़िट में [CAREGIVER] ने [CLIENT] के साथ रहे: चेक‑इन 8:25 pm पर हुआ, और विज़िट 8:30 am तक बुक थी।",
+  "42114779701d72c7b68c592ec9647abb2e50390a64a1ceab1a697e4e03d0887d": "5 Jan, 8:30 pm की विज़िट में [CAREGIVER] ने [CLIENT] के साथ रहे: चेक‑इन 8:25 pm पर हुआ, विज़िट 8:30 am तक बुक थी। उन्होंने बताया कि विज़िट रोज़ जैसी रही।"
+ }
+}
