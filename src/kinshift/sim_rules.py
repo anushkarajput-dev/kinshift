@@ -43,11 +43,15 @@ GOOD: dict[str, tuple[Any, ...]] = {
                   {"day": 900, "night": 1000, "full": 1700}),
     "office_hours": ({"closes": 18}, {"opens": 10}, {"opens": 8, "closes": 20},
                      {"opens": 9, "closes": 19}),
+    # A family approves a replacement (spec 014): on with a wait, and off again.
+    "family_approval": (10, 15, 30, None),
 }
 # Changes that must never be saved, each with one thing wrong.
 BAD: tuple[dict[str, Any], ...] = (
     {"wave_wait": 1},
     {"wave_wait": 10.0},
+    {"family_approval": 4},
+    {"family_approval": True},
     {"wave_sizes": []},
     {"wave_sizes": [3, 0]},
     {"wave_sizes": [1, 1, 1, 1, 1, 1]},

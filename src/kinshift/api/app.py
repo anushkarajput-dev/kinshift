@@ -403,6 +403,21 @@ def create_app(
         await owner_does(tenant_id, owner.done, case_id)
         return await after(tenant_id, case_id)
 
+    # --- a family approves a replacement (spec 014, section 3.10) ---------------
+    #
+    # A visit kept for a caregiver whose family did not settle it is a case
+    # like any other; its two actions are here. No screen is built for it yet.
+
+    @app.post("/api/cases/{case_id}/confirm")
+    async def confirm_kept(tenant_id: Tenant, case_id: UUID) -> dict:
+        await owner_does(tenant_id, owner.confirm_kept, case_id)
+        return await after(tenant_id, case_id)
+
+    @app.post("/api/cases/{case_id}/let-go")
+    async def let_go(tenant_id: Tenant, case_id: UUID) -> dict:
+        await owner_does(tenant_id, owner.let_go, case_id)
+        return await after(tenant_id, case_id)
+
     # --- the care coordinator (spec 010, section 3.12) --------------------------
     #
     # No screen is built for reports yet. A care case is on the console with
@@ -617,7 +632,10 @@ def create_app(
                     SELECT s.id, s.status, s.starts_at, s.escalation_reason, s.reminded_at,
                            c.name AS client, p.name AS caregiver,
                            (SELECT count(*) FROM offers o
-                            WHERE o.shift_id = s.id AND o.status = 'sent') AS open_offers
+                            WHERE o.shift_id = s.id AND o.status = 'sent') AS open_offers,
+                           -- Who a visit that waits for its family is kept for.
+                           (SELECT k.name FROM offers o JOIN people k ON k.id = o.caregiver_id
+                            WHERE o.shift_id = s.id AND o.status = 'kept') AS kept_for
                     FROM shifts s
                     JOIN clients c ON c.id = s.client_id
                     LEFT JOIN people p ON p.id = s.caregiver_id
@@ -632,7 +650,7 @@ def create_app(
                 {"id": str(r.id), "status": r.status, "starts_at": r.starts_at.isoformat(),
                  "client": r.client, "caregiver": r.caregiver, "open_offers": r.open_offers,
                  "reminded": r.reminded_at is not None,
-                 "escalation_reason": r.escalation_reason}
+                 "escalation_reason": r.escalation_reason, "kept_for": r.kept_for}
                 for r in rows
             ]
 

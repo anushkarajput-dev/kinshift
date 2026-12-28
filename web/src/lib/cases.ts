@@ -10,6 +10,7 @@ const KINDS: Record<string, { label: string; tone: Tone }> = {
   condition: { label: "Yes, with a condition", tone: "warning" },
   chat: { label: "Chat needs you", tone: "neutral" },
   care: { label: "Said about a visit", tone: "danger" },
+  approval: { label: "Family has not confirmed", tone: "warning" },
 };
 
 /** A kind this page has never heard of still shows, under a plain name. */
@@ -21,6 +22,7 @@ export function headlineOf(found: Case): string {
   if (found.kind === "condition" && found.person) return `${found.person.name} said yes, with a condition`;
   if (found.kind === "chat" && found.person) return `${found.person.name}’s chat needs you`;
   if (found.kind === "care" && found.person && found.shift) return `${found.person.name} wrote about ${found.shift.client}’s visit`;
+  if (found.kind === "approval" && found.person && found.shift) return `${found.shift.client}’s family has not confirmed ${found.person.name}`;
   return "Something needs you";
 }
 
@@ -70,6 +72,9 @@ const ACTIONS: Record<string, Words> = {
   // A care case (spec 010): either closes it, and the family's line then does not go.
   "spoke-to-family": { label: () => "I have spoken to the family", doing: "Closing…" },
   "nothing-wrong": { label: () => "Nothing was wrong", doing: "Closing…" },
+  // A visit kept for a caregiver whose family did not settle it (spec 014).
+  confirm: { label: (found) => `Confirm ${found.person?.name ?? "them"}`, doing: "Confirming…" },
+  "let-go": { label: (found) => `Let ${found.person?.name ?? "them"} go`, doing: "Letting go…" },
 };
 
 export const knownActions = Object.keys(ACTIONS);

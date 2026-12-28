@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from kinshift import (
     applications,
+    approvals,
     care_family,
     care_notes,
     care_weekly,
@@ -65,6 +66,8 @@ from kinshift.worker import Worker
 
 START = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)  # 5:30 am in India
 COVERED = ("scheduled", "confirmed", "checked_in", "completed")
+# What a family is given in a run with the owner's rule on (spec 014).
+APPROVAL_MINUTES = 15
 
 
 @dataclass
@@ -173,6 +176,14 @@ class Outcome:
     family_owed: int = 0
     family_reached: int = 0
     model_calls: int = 0  # every model call of the run, of any kind
+    # A family approves a replacement (spec 014). Not in `summary`: with
+    # three workers these differ by a few between two runs of one seed.
+    waits: int = 0  # visits kept for a caregiver
+    waits_asked: int = 0  # ... whose family was asked
+    waits_ended: dict[str, int] = field(default_factory=dict)  # how, or "still open"
+    waits_to_owner: dict[str, int] = field(default_factory=dict)  # by why
+    families_not_asked: dict[str, int] = field(default_factory=dict)  # rule on, by why
+    in_line: int = 0  # yeses that went in line behind a kept caregiver
     violations: list[str] = field(default_factory=list)
 
     def summary(self) -> tuple:
@@ -340,6 +351,7 @@ async def run_scenario(
     care: bool = False,
     notes: bool | None = None,
     rules: bool = False,
+    approval: bool = False,
 ) -> Outcome:
     """One simulated agency, run to the end of its days and then checked.
 
@@ -379,6 +391,15 @@ async def run_scenario(
         # 013). The front desk's facts are three of the rules. Again only
         # here: every other run is left exactly as it was.
         settings |= front_desk.DEMO_FACTS | {"sim_rules": True}
+    if approval or rules:
+        # The clients' families answer when they are asked about a
+        # replacement (spec 014). Nobody is asked unless the rule is on, so
+        # this alone changes nothing.
+        settings |= {"sim_approval_families": True}
+    if approval:
+        # The rule is on from the start, saved the way the owner saves it.
+        # The front desk's facts are three of the rules. Again only here.
+        settings |= front_desk.DEMO_FACTS
     async with db.transaction() as conn:
         tenant_id = await tenants.create(
             conn, name=f"Scenario {seed}", kind="test", clock_mode="manual", manual_now=START,
@@ -399,6 +420,14 @@ async def run_scenario(
             await care_weekly.start(conn, tenant_id)
         if rules:
             await sim_rules.add(conn, tenant_id, settings, days)
+        if approval:
+            # One client has nobody to ask, so that "no family on record" is
+            # met: the last by name, which a seed fixes.
+            await conn.execute(text(
+                "UPDATE clients SET family_id = NULL WHERE id = "
+                "(SELECT id FROM clients ORDER BY name DESC, pincode, id LIMIT 1)"))
+            await rulebook.save(conn, tenant_id, {"family_approval": APPROVAL_MINUTES},
+                                version=0)
     try:
         plain, staged, on_failure = handlers.build(RuleBasedReader(), writer=writer)
         crew = [Worker(db, plain, staged=staged, on_failure=on_failure, only_tenant=tenant_id)
@@ -528,7 +557,32 @@ async def measure(conn: AsyncConnection, tenant_id: UUID, seed_number: int,
     await measure_front_desk(conn, settings, outcome)
     await measure_recruiter(conn, settings, outcome)
     await measure_coordinator(conn, settings, outcome)
+    await measure_approvals(conn, outcome)
     return outcome
+
+
+async def measure_approvals(conn: AsyncConnection, outcome: Outcome) -> None:
+    """Visits kept for a caregiver, and what became of each (spec 014)."""
+    def count(into: dict[str, int], key: str) -> None:
+        into[key] = into.get(key, 0) + 1
+
+    for row in await conn.execute(text(
+            "SELECT state, question_message_id IS NOT NULL AS asked FROM approvals")):
+        outcome.waits += 1
+        outcome.waits_asked += row.asked
+        count(outcome.waits_ended,
+              "still open" if row.state in ("asked", "with_owner") else row.state)
+    for row in await conn.execute(text(
+            "SELECT type, data FROM events WHERE type IN ('approval.to_owner', "
+            "'approval.lapsed', 'offer.in_line') OR (type = 'shift.confirmed' "
+            "AND data ? 'not_asked') ORDER BY id")):
+        data = from_json(row.data)
+        if row.type == "offer.in_line":
+            outcome.in_line += 1
+        elif row.type == "shift.confirmed":
+            count(outcome.families_not_asked, data["not_asked"])
+        else:
+            count(outcome.waits_to_owner, data["why"])
 
 
 def _care_notes(rows) -> dict[str, set[str]]:
@@ -959,13 +1013,19 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
         SELECT e.subject_id FROM events e WHERE e.type = 'shift.confirmed'
           AND NOT EXISTS (
             SELECT 1 FROM events m WHERE m.type = 'message.queued'
-              AND m.reason = 'Telling the family who is coming'
+              -- ... or thanked for their yes, which says who is coming (spec 014)
+              AND m.reason IN ('Telling the family who is coming', :thanked)
               AND m.data->>'shift_id' = e.subject_id AND m.id > e.id
               -- and it belongs to this confirmation, not to a later one of the same shift
               AND NOT EXISTS (
                 SELECT 1 FROM events later WHERE later.type = 'shift.confirmed'
                   AND later.subject_id = e.subject_id AND later.id > e.id AND later.id < m.id))
+          -- a client with nobody on record has nobody to tell
+          AND NOT EXISTS (
+            SELECT 1 FROM shifts s JOIN clients c ON c.id = s.client_id
+            WHERE CAST(s.id AS text) = e.subject_id AND c.family_id IS NULL)
         """,
+        thanked=approvals.THANKED,
     )
     await none(
         "I5 an escalation without a reason",
@@ -1006,7 +1066,9 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
         "I9 an open condition case, but the shift no longer needs anyone",
         "SELECT k.id, s.status FROM cases k JOIN shifts s ON s.id = k.shift_id "
         "WHERE k.status = 'open' AND k.kind = 'condition' "
-        "AND s.status NOT IN ('searching', 'escalated')",
+        # A visit that waits for a family still needs someone: a "yes, but"
+        # given meanwhile keeps its case (spec 014, found by the simulator).
+        "AND s.status NOT IN ('searching', 'escalated', 'awaiting_family')",
     )
     await none(
         "I9 a held chat with no open case",
@@ -1054,6 +1116,7 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
     await check_recruiter(conn, tenant_id, found, none)
     await check_coordinator(conn, tenant_id, found, none)
     await check_notes(conn, tenant_id, zone, found, none)
+    await check_approvals(conn, tenant_id, zone, versions, found, none)
     return found
 
 
@@ -1676,7 +1739,10 @@ async def check_recruiter(conn: AsyncConnection, tenant_id: UUID, found: list[st
 # Everything a client's family can be sent that is not the owner's own words:
 # the coordinator's sentences, and the shift monitor's four about a visit.
 TO_A_CLIENTS_FAMILY = (*care_family.SENTENCES, "family_no_show", "family_replacement",
-                       "family_replacement_details", "family_unfilled")
+                       "family_replacement_details", "family_unfilled",
+                       # ... and the five about a replacement they are asked to
+                       # approve (spec 014).
+                       *approvals.TO_FAMILY)
 # What may stand in a blank of one of them: a name on file, or a time.
 _WHEN = re.compile(r"\d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m")
 _TIME = re.compile(r"\d{1,2}:\d{2} [ap]m")
@@ -1921,6 +1987,7 @@ async def check_coordinator(conn: AsyncConnection, tenant_id: UUID, found: list[
 # Each of these steps decides what becomes of the family messages it names.
 _ROSTER, _THANKS, _TO_A_PERSON = "roster", "thanks", "person"
 _WEEKLY, _ASKED_AGAIN = "weekly", "asked again"
+_APPROVAL = "an answer about a replacement"
 
 
 async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
@@ -2136,22 +2203,25 @@ async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
             SELECT id, type, data FROM events
             WHERE type IN ('care.answered_family', 'care.acknowledged', 'care.weekly_asked',
                            'care.weekly_answered', 'care.weekly_closed', 'owner.notified',
-                           'case.opened', 'case.noted')
+                           'case.opened', 'case.noted', 'approval.answered')
               AND data ? 'message_ids' ORDER BY id
             """)):
         data = from_json(step.data)
         how = {"care.answered_family": _ROSTER, "care.acknowledged": _THANKS,
                "care.weekly_asked": _ASKED_AGAIN, "care.weekly_answered": _WEEKLY,
-               "care.weekly_closed": _WEEKLY}.get(step.type, _TO_A_PERSON)
+               "care.weekly_closed": _WEEKLY,
+               "approval.answered": _APPROVAL}.get(step.type, _TO_A_PERSON)
         for message in data["message_ids"]:
             decided.setdefault(message, set()).add(how)
         if how == _THANKS:
             thanked.append((step.id, data["message_ids"]))
     on_case: dict[str, set[str]] = {}
+    # A chat case is its person's. A care case and an approval case are about
+    # a caregiver, and each note says who wrote it.
     for row in await conn.execute(text("SELECT kind, person_id, notes FROM cases "
-                                       "WHERE kind IN ('chat', 'care')")):
+                                       "WHERE kind IN ('chat', 'care', 'approval')")):
         for note in from_json(row.notes):
-            who = str(note.get("by") if row.kind == "care" else row.person_id)
+            who = str(row.person_id if row.kind == "chat" else note.get("by"))
             on_case.setdefault(who, set()).update(note.get("messages", ()))
     bodies: dict[int, str] = {}
     for row in await conn.execute(text(
@@ -2177,3 +2247,306 @@ async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
         if not care_weekly.is_acknowledgement([bodies.get(m, "") for m in messages]):
             found.append("I31 something that is not only a thank-you was kept as one: "
                          f"step {step_id}")
+
+
+# --- a family approves a replacement (spec 014) --------------------------------------
+
+# The step that ends a wait, by how it ended, and the answer it carries.
+_ENDS = {"approved": ("approval.answered", "yes"), "refused": ("approval.answered", "no"),
+         "confirmed": ("owner.confirmed_kept", None), "let_go": ("owner.let_go", None),
+         "withdrawn": ("approval.withdrawn", None), "reclaimed": ("shift.reclaimed", None)}
+# What the caregiver a visit was kept for is told when the wait ends.
+_TOLD = {"approved": ("confirmed",), "confirmed": ("confirmed",),
+         "refused": ("approval_not_this_time",), "let_go": ("approval_let_go",),
+         "withdrawn": ("cancel_acknowledged",), "reclaimed": ("no_longer_needed",)}
+# What someone in line is told when they leave it: the visit is kept for them
+# or theirs, it went to someone else or is no longer needed, they hold another
+# visit too close to it, or they said themselves that they cannot come.
+_LEFT_THE_LINE = ("approval_wait", "approval_with_coordinator", "confirmed", "filled",
+                  "no_longer_needed", "clashes_with_your_shift", "clashes_with_kept_shift",
+                  "cancel_acknowledged")
+_UNSETTLED = ("asked", "with_owner")
+_SHAPES: dict[str, list[re.Pattern]] = {}
+
+
+def says(body: str, sentences: tuple[str, ...], when: str) -> bool:
+    """Is this message one of these fixed sentences, in any language, about
+    the visit at `when`? A blank may hold anything; a sentence that names a
+    time must name this visit's."""
+    for sentence in sentences:
+        if sentence not in _SHAPES:
+            _SHAPES[sentence] = [
+                re.compile("".join(".+?" if n % 2 else re.escape(part)
+                                   for n, part in enumerate(_BLANK.split(written))), re.DOTALL)
+                for written in templates.TEMPLATES[sentence].values()]
+        names_time = any("{when}" in written
+                         for written in templates.TEMPLATES[sentence].values())
+        if (not names_time or when in body) and any(
+                shape.fullmatch(body) for shape in _SHAPES[sentence]):
+            return True
+    return False
+
+
+async def check_approvals(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
+                          versions: list[rulebook.Rules], found: list[str], none) -> None:
+    """Rules I37 to I40 (spec 014, section 3.11). Each is read from the steps
+    and the rows the product itself writes, and judged by the rules a step
+    names, never by the rules now."""
+    waits = (await conn.execute(text(
+        """
+        SELECT a.id, a.shift_id, a.offer_id, a.caregiver_id, a.family_id, a.state,
+               a.question_message_id, s.starts_at
+        FROM approvals a JOIN shifts s ON s.id = a.shift_id ORDER BY a.seq
+        """))).all()
+    by_offer = {str(wait.offer_id): wait for wait in waits}
+    steps = (await conn.execute(text(
+        """
+        SELECT e.id, e.type, e.subject_id, e.reason, e.data, e.occurred_at
+        FROM events e
+        WHERE e.type IN ('shift.awaiting_family', 'approval.answered', 'owner.confirmed_kept',
+                         'owner.let_go', 'approval.withdrawn', 'shift.reclaimed',
+                         'shift.confirmed', 'offer.sent', 'offer.in_line', 'shift.opened',
+                         'shift.cancelled')
+        ORDER BY e.id
+        """))).all()
+
+    # I37. Nobody was confirmed by the agent for a visit whose family was
+    # asked, without that family's yes; and where the rules a confirmation
+    # names ask families, it says why this one was not asked, and that is so.
+    yeses: dict[str, Any] = {}      # by wait: the step of the family's yes
+    opened: dict[str, str | None] = {}   # by visit: why it was last opened
+    family_of = {str(row.id): (row.family_id, row.starts_at) for row in await conn.execute(text(
+        "SELECT s.id, c.family_id, s.starts_at FROM shifts s "
+        "JOIN clients c ON c.id = s.client_id"))}
+    for step in steps:
+        data = from_json(step.data or "{}")
+        if step.type in ("shift.opened", "shift.cancelled"):
+            opened[step.subject_id] = data.get("because")
+        elif step.type == "approval.answered" and data.get("answer") == "yes":
+            yeses[data["approval_id"]] = (step, data)
+        if step.type != "shift.confirmed" or data.get("by") == "owner":
+            continue
+        wait = by_offer.get(data.get("offer_id", ""))
+        if wait is not None and wait.question_message_id is not None:
+            yes = yeses.get(str(wait.id))
+            if data.get("by") != "family" or yes is None or wait.state != "approved":
+                found.append("I37 someone was confirmed by the agent for a visit whose "
+                             f"family was asked and did not say yes: shift {step.subject_id}")
+                continue
+            written = [int(message) for message in yes[1].get("message_ids", ())]
+            theirs = {row.id for row in await conn.execute(text(
+                "SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+                "WHERE c.person_id = :f AND m.direction = 'in' AND m.id > :q"),
+                {"f": wait.family_id, "q": wait.question_message_id})}
+            if not written or not set(written) <= theirs:
+                found.append("I37 the yes that confirmed someone was not the family's own "
+                             f"words written after the question: shift {step.subject_id}")
+            continue
+        if not step.reason.startswith("First to say yes"):
+            continue
+        rules, why = _version(data, versions), data.get("not_asked")
+        if rules is None:
+            continue  # a version that never was: rule I35 says so
+        about = f"shift {step.subject_id}"
+        if rules.family_approval is None:
+            if why is not None:
+                found.append("I37 a confirmation says why a family was not asked, under "
+                             f"rules that ask no family: {about}")
+            continue
+        family, starts_at = family_of.get(step.subject_id, (None, None))
+        decided = datetime.fromisoformat(data["decided_at"]) if "decided_at" in data else None
+        if why is None:
+            found.append("I37 someone was confirmed at their yes with the family neither "
+                         f"asked nor a reason given, under rules that ask: {about}")
+        elif why not in approvals.NOT_ASKED:
+            found.append(f"I37 a family was not asked for no reason the product has "
+                         f"({why}): {about}")
+        elif decided is None or starts_at is None:
+            found.append(f"I37 a confirmation does not say when it read the clock: {about}")
+        elif why == "no_family" and family is not None:
+            found.append(f"I37 a family was not asked as if there were none, and the "
+                         f"client has a family on record: {about}")
+        elif why == "no_show" and opened.get(step.subject_id) != "no_show":
+            found.append("I37 a family was not asked as if they were waiting at the door, "
+                         f"and nobody had failed to arrive: {about}")
+        elif why == "quiet_hours" and not rules.quiet(decided.astimezone(zone).hour):
+            found.append("I37 a family was not asked as if it were night, and by the rules "
+                         f"the step names it was not night: {about}")
+        elif (why == "too_soon" and
+              (starts_at - decided).total_seconds() >= rules.family_approval * 60):
+            found.append("I37 a family was not asked as if the visit were too soon, and "
+                         f"there was time for their answer: {about}")
+
+    # I38. Nobody a family said no to was asked or confirmed by the agent for
+    # that visit afterwards. The owner may still choose them by hand.
+    said_no: dict[tuple[str, str], int] = {}
+    for step in steps:
+        data = from_json(step.data or "{}")
+        if step.type == "approval.answered" and data.get("answer") == "no":
+            said_no.setdefault((data["shift_id"], data["caregiver_id"]), step.id)
+            continue
+        shift = (data.get("shift_id") if step.type in ("offer.sent", "offer.in_line")
+                 else step.subject_id)
+        refused_at = said_no.get((shift, data.get("caregiver_id")))
+        if refused_at is None or step.id < refused_at:
+            continue
+        if step.type in ("offer.sent", "offer.in_line", "shift.awaiting_family"):
+            found.append("I38 someone the family said no to was asked again for that "
+                         f"visit: shift {shift}, caregiver {data['caregiver_id']}")
+        elif step.type == "shift.confirmed" and data.get("by") != "owner":
+            found.append("I38 someone the family said no to was confirmed by the agent for "
+                         f"that visit: shift {shift}, caregiver {data['caregiver_id']}")
+
+    # I39. No visit was ever kept for two at once, and every wait ended in
+    # exactly one way or is still open with its visit waiting.
+    await none(
+        "I39 a visit is kept for two at once",
+        "SELECT shift_id FROM approvals WHERE state IN ('asked', 'with_owner') "
+        "GROUP BY shift_id HAVING count(*) > 1 "
+        "UNION ALL SELECT shift_id FROM offers WHERE status = 'kept' "
+        "GROUP BY shift_id HAVING count(*) > 1",
+    )
+    await none(
+        "I39 an unsettled wait whose visit is not waiting, or whose offer is not kept",
+        """
+        SELECT a.id, s.status, o.status FROM approvals a
+        JOIN shifts s ON s.id = a.shift_id JOIN offers o ON o.id = a.offer_id
+        WHERE a.state IN ('asked', 'with_owner')
+          AND (s.status <> 'awaiting_family' OR o.status <> 'kept' OR a.ended_at IS NOT NULL)
+        """,
+    )
+    await none(
+        "I39 a waiting visit or a kept offer with no unsettled wait",
+        """
+        SELECT s.id FROM shifts s WHERE s.status = 'awaiting_family' AND NOT EXISTS (
+            SELECT 1 FROM approvals a WHERE a.shift_id = s.id
+              AND a.state IN ('asked', 'with_owner'))
+        UNION ALL
+        SELECT o.shift_id FROM offers o WHERE o.status = 'kept' AND NOT EXISTS (
+            SELECT 1 FROM approvals a WHERE a.offer_id = o.id
+              AND a.state IN ('asked', 'with_owner'))
+        """,
+    )
+    await none(
+        "I39 a wait that ended has no time of ending, or its offer does not say how",
+        """
+        SELECT a.id, a.state, o.status FROM approvals a JOIN offers o ON o.id = a.offer_id
+        WHERE a.state NOT IN ('asked', 'with_owner')
+          AND (a.ended_at IS NULL OR o.status = 'kept'
+               OR (a.state = 'refused' AND o.status <> 'refused')
+               OR (a.state = 'let_go' AND o.status <> 'let_go'))
+        """,
+    )
+    kept_now: dict[str, str | None] = {}            # by visit: its wait that has not ended
+    ended: dict[str, list[tuple[str, str | None]]] = {}
+    ended_at: dict[str, Any] = {}
+    begun: set[str] = set()
+    for step in steps:
+        if step.type not in ("shift.awaiting_family", "approval.answered",
+                             "owner.confirmed_kept", "owner.let_go", "approval.withdrawn",
+                             "shift.reclaimed"):
+            continue
+        data = from_json(step.data or "{}")
+        named = data.get("approval_id")
+        if step.type == "shift.awaiting_family":
+            if kept_now.get(step.subject_id) is not None:
+                found.append("I39 a visit was kept for two at once: it was kept again while "
+                             f"a wait for it had not ended: shift {step.subject_id}")
+            kept_now[step.subject_id] = named
+            begun.add(named)
+            continue
+        if named is None:
+            if kept_now.get(step.subject_id) is not None:   # given back, the wait left open
+                found.append("I39 a visit was given back while kept for someone, and no "
+                             f"wait is said to have ended: shift {step.subject_id}")
+            continue
+        if kept_now.get(step.subject_id) != named:
+            found.append("I39 a wait ended that was not its visit's open one: "
+                         f"shift {step.subject_id}, wait {named}")
+        kept_now[step.subject_id] = None
+        ended.setdefault(named, []).append((step.type, data.get("answer")))
+        ended_at[named] = step
+    for wait in waits:
+        how = ended.get(str(wait.id), [])
+        if str(wait.id) not in begun:
+            found.append(f"I39 a wait that no step began: wait {wait.id}")
+        if wait.state in _UNSETTLED:
+            if how:
+                found.append("I39 a wait that is still open has a step that ended it: "
+                             f"wait {wait.id}")
+        elif how != [_ENDS[wait.state]]:
+            found.append(f"I39 a wait did not end in exactly one way, the way it is saved "
+                         f"({wait.state}): wait {wait.id}, its steps {how}")
+
+    # I40. Every wait whose time ran out has its case, and every caregiver who
+    # said yes was told how it ended.
+    await none(
+        "I40 a wait whose time ran out is still the family's, with no case for the owner",
+        "SELECT id FROM approvals WHERE state = 'asked' AND due_at <= tenant_now(:t)",
+        t=tenant_id,
+    )
+    await none(
+        "I40 a wait that is the owner's has no open case of its own",
+        """
+        SELECT a.id FROM approvals a WHERE a.state = 'with_owner' AND NOT EXISTS (
+            SELECT 1 FROM cases k WHERE k.id = a.case_id AND k.kind = 'approval'
+              AND k.status = 'open' AND k.shift_id = a.shift_id AND k.offer_id = a.offer_id)
+        """,
+    )
+    await none(
+        "I40 an open approval case with no wait that is the owner's",
+        """
+        SELECT k.id FROM cases k WHERE k.kind = 'approval' AND k.status = 'open'
+          AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.case_id = k.id
+                          AND a.state = 'with_owner')
+        """,
+    )
+    in_line = [(step, from_json(step.data)) for step in steps if step.type == "offer.in_line"]
+    if not waits and not in_line:
+        return
+    # What each of them was sent, in the order it was decided. A message
+    # counts from the moment it is queued: if the owner holds that chat it is
+    # not sent, and the owner is the one talking to them.
+    sent: dict[str, list] = {}
+    for row in await conn.execute(text(
+            """
+            SELECT q.id AS step, c.person_id, m.body, m.occurred_at FROM events q
+            JOIN messages m ON CAST(m.id AS text) = q.subject_id
+            JOIN conversations c ON c.id = m.conversation_id
+            WHERE q.type = 'message.queued' AND q.subject_type = 'message'
+              AND m.direction = 'out' AND NOT m.by_owner
+            ORDER BY q.id
+            """)):
+        sent.setdefault(str(row.person_id), []).append(row)
+
+    def told(person: Any, after, sentences: tuple[str, ...], starts_at: datetime) -> bool:
+        when = router.when(starts_at, zone)
+        # From a minute before the step: "filled" and "no longer needed" are
+        # said once a minute, so the same sentence a moment earlier is the
+        # telling; and in one transaction the message can be queued a moment
+        # before the step that ends the wait is written.
+        since = after.occurred_at - timedelta(minutes=1)
+        return any(row.occurred_at >= since and says(row.body, sentences, when)
+                   for row in sent.get(str(person), ()))
+
+    for wait in waits:
+        if wait.state in _UNSETTLED or str(wait.id) not in ended_at:
+            continue
+        if not told(wait.caregiver_id, ended_at[str(wait.id)], _TOLD[wait.state],
+                    wait.starts_at):
+            found.append("I40 the caregiver a visit was kept for was not told how it ended "
+                         f"({wait.state}): wait {wait.id}")
+    offers = {str(row.id): row for row in await conn.execute(text(
+        "SELECT o.id, o.status, s.status AS visit, s.starts_at FROM offers o "
+        "JOIN shifts s ON s.id = o.shift_id WHERE o.said_yes_at IS NOT NULL"))}
+    for step, data in in_line:
+        offer = offers.get(step.subject_id)
+        if offer is None:
+            found.append(f"I40 a yes went in line for an offer that is not one: {step.id}")
+        elif offer.status == "in_line":
+            if offer.visit != "awaiting_family":
+                found.append("I40 someone is still in line for a visit that is not waiting "
+                             f"for a family: offer {offer.id}")
+        elif not told(data["caregiver_id"], step, _LEFT_THE_LINE, offer.starts_at):
+            found.append("I40 someone who said yes and went in line was not told how it "
+                         f"ended: offer {offer.id}")

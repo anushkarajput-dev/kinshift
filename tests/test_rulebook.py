@@ -255,7 +255,7 @@ def test_the_settings_a_change_leaves_read_back_as_the_same_rules() -> None:
 def test_every_rule_has_its_name_its_range_and_what_it_does() -> None:
     assert set(rulebook.TITLES) == set(rulebook.MAY_BE) == set(rulebook.DOES) == set(
         rulebook.NAMES)
-    assert len(rulebook.NAMES) == 9
+    assert len(rulebook.NAMES) == 10  # the tenth is spec 014's
     assert rulebook.problems(RULES) == []
     values = rulebook.values(RULES)
     assert set(values) == set(rulebook.NAMES)
@@ -290,3 +290,43 @@ def test_the_history_rebuilds_the_rules_of_any_version() -> None:
     assert rulebook.changes(now, now) == {}
     with pytest.raises(ValueError):
         rulebook.rules_at(now, history, 3)
+
+
+# --- the hours an hour rule may be (spec 013, section 7) ----------------------------------
+
+
+@pytest.mark.parametrize(("name", "part"), [
+    ("quiet_hours", "from"), ("quiet_hours", "until"),
+    ("office_hours", "opens"), ("office_hours", "closes")])
+def test_the_hours_offered_for_a_rule_are_exactly_the_hours_the_check_accepts(
+        name: str, part: str) -> None:
+    """The list a screen offers and the check that judges a change are one
+    range read twice. Every hour of the day is tried: on the list it is
+    saved, off the list it is refused."""
+    offered = rulebook.choices(name)[part]
+    hours = [hour["value"] for hour in offered]
+    assert hours == sorted(hours) and len(hours) == len(set(hours)) and hours
+
+    for hour in range(-1, 25):
+        new, problems = rulebook.check(RULES, {name: {part: hour}})
+        if hour in hours:
+            assert problems == [], hour
+            assert rulebook.values(new)[name][part] == hour
+        else:
+            assert new is None and problems == [f"{rulebook.TITLES[name]}: "
+                                                f"{rulebook.MAY_BE[name]}."], hour
+    for hour in offered:
+        assert hour["words"] == rulebook.hour_words(hour["value"])
+        assert set(hour) == {"value", "words"}
+
+
+def test_a_rule_that_is_not_an_hour_offers_no_list() -> None:
+    hourly = {"quiet_hours": ["from", "until"], "office_hours": ["opens", "closes"]}
+    for name in rulebook.NAMES:
+        offered = rulebook.choices(name)
+        if name in hourly:
+            assert list(offered) == hourly[name]
+            # The parts offered are the parts the rule's own value has.
+            assert list(offered) == list(rulebook.values(RULES)[name])
+        else:
+            assert offered is None, name

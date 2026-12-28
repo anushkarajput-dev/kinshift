@@ -51,10 +51,16 @@ CLOSES = (13, 22)
 # The limit on offers counts back this far from now, not a calendar day: a
 # calendar day would let someone be asked at 11:50 pm and again at 12:10 am.
 LIMIT_HOURS = 24
+# How long a family is given to say yes or no to a replacement (spec 014).
+APPROVAL = (5, 60)        # minutes
+# The two rules whose parts are hours of the day, each part with the hours
+# it may be. The check and the list a screen offers both read this.
+HOUR_PARTS = {"quiet_hours": {"from": FROM, "until": UNTIL},
+              "office_hours": {"opens": OPENS, "closes": CLOSES}}
 
 # In the order they are listed, told about and checked.
 NAMES = ("wave_sizes", "wave_wait", "search_time", "no_show_search_time", "quiet_hours",
-         "offer_limit", "rate_card", "office_hours", "areas")
+         "offer_limit", "rate_card", "office_hours", "areas", "family_approval")
 
 TITLES = {
     "wave_sizes": "Wave sizes",
@@ -66,6 +72,7 @@ TITLES = {
     "rate_card": "Rate card",
     "office_hours": "Office hours",
     "areas": "Areas served",
+    "family_approval": "A family approves a replacement",
 }
 
 MAY_BE = {
@@ -77,8 +84,9 @@ MAY_BE = {
     "offer_limit": "no limit, or 1 to 20 offers in any 24 hours",
     "rate_card": "for day, night and 24-hour care, no line or a whole number of rupees "
                  "from 100 to 20,000 a day",
-    "office_hours": "opens from 6 am to noon, closes from 1 pm to 10 pm, on the hour",
+    "office_hours": "opens from 6 am to 12 pm, closes from 1 pm to 10 pm, on the hour",
     "areas": "each of the agency's own areas on or off, with at least one on",
+    "family_approval": "off, or the family is given 5 to 60 minutes to answer",
 }
 
 DOES = {
@@ -93,6 +101,26 @@ DOES = {
     "rate_card": "What the front desk tells a family that care costs.",
     "office_hours": "When the front desk offers a callback.",
     "areas": "Which of the agency's areas the front desk says yes to.",
+    "family_approval": "Whether a client's family is asked before a replacement the agent "
+                       "found is confirmed, and how long the family is given to answer.",
+}
+
+# When a change of each rule takes effect (spec 013, section 3.4). A change
+# touches nothing that exists, so each sentence says what the next thing is.
+TAKES_EFFECT = {
+    "wave_sizes": "From the next wave sent. A wave already sent stands.",
+    "wave_wait": "From the next wave sent. A wait already running keeps its time.",
+    "search_time": "From the next search started. A search under way keeps its deadline.",
+    "no_show_search_time": "From the next search started after a no-show. A search under "
+                           "way keeps its deadline.",
+    "quiet_hours": "From the next decision. A note or a family's line already moved to "
+                   "the morning keeps its time.",
+    "offer_limit": "From the next wave chosen. Offers already sent stand, and count.",
+    "rate_card": "From the next price told. A family already told a price keeps it.",
+    "office_hours": "From the next callback times offered. A callback already booked stands.",
+    "areas": "From the next enquiry read.",
+    "family_approval": "From the next caregiver who says yes. A family already asked keeps "
+                       "its time.",
 }
 
 NO_SUCH_RULE = "There is no such rule."
@@ -118,6 +146,9 @@ class Rules:
     areas: tuple[str, ...]      # the areas that are on, in the agency's own order
     area_list: tuple[str, ...]  # every area the agency has ever served
     zone: ZoneInfo
+    # None: no family is asked. A number: a family approves a replacement the
+    # agent found, and is given this many minutes (spec 014).
+    family_approval: int | None = None
 
     @property
     def wave_wait_seconds(self) -> int:
@@ -130,6 +161,10 @@ class Rules:
     @property
     def no_show_search_seconds(self) -> int:
         return self.no_show_search_time * 60
+
+    @property
+    def family_approval_seconds(self) -> int | None:
+        return None if self.family_approval is None else self.family_approval * 60
 
     def quiet(self, hour: int) -> bool:
         """Is this hour of the day inside the quiet hours?"""
@@ -154,6 +189,7 @@ def rules_from(settings: Mapping[str, Any], timezone: str) -> Rules:
     opens, closes = settings.get("office_hours") or (0, 0)
     areas = tuple(settings.get("areas_served") or ())
     limit = settings.get("offer_limit")
+    approval = settings.get("family_approval_minutes")
     return Rules(
         version=int(settings.get("rules_version") or 0),
         wave_sizes=tuple(int(size) for size in settings.get("wave_sizes") or WAVE_SIZES),
@@ -168,6 +204,7 @@ def rules_from(settings: Mapping[str, Any], timezone: str) -> Rules:
         areas=areas,
         area_list=tuple(settings.get("areas_all") or areas),
         zone=ZoneInfo(timezone),
+        family_approval=int(approval) if approval is not None else None,
     )
 
 
@@ -185,6 +222,7 @@ def to_settings(rules: Rules) -> dict[str, Any]:
         "office_hours": [rules.opens, rules.closes],
         "areas_served": list(rules.areas),
         "areas_all": list(rules.area_list),
+        "family_approval_minutes": rules.family_approval,
     }
 
 
@@ -203,6 +241,7 @@ def values(rules: Rules) -> dict[str, Any]:
         "rate_card": {hours: rules.rate_card.get(hours) for hours in HOURS},
         "office_hours": {"opens": rules.opens, "closes": rules.closes},
         "areas": {area: area in rules.areas for area in rules.area_list},
+        "family_approval": rules.family_approval,
     }
 
 
@@ -211,7 +250,8 @@ def _with(rules: Rules, name: str, value: Any) -> Rules:
     gave or `check` built, so nothing is judged here."""
     if name == "wave_sizes":
         return replace(rules, wave_sizes=tuple(value))
-    if name in ("wave_wait", "search_time", "no_show_search_time", "offer_limit"):
+    if name in ("wave_wait", "search_time", "no_show_search_time", "offer_limit",
+                "family_approval"):
         return replace(rules, **{name: value})
     if name == "quiet_hours":
         return replace(rules, quiet_from=value["from"], quiet_until=value["until"])
@@ -258,19 +298,38 @@ def shown(rules: Rules) -> dict[str, str]:
                                for hours in HOURS if hours in rules.rate_card) or "No lines",
         "office_hours": f"{hour_words(rules.opens)} to {hour_words(rules.closes)}",
         "areas": ", ".join(rules.areas) or "None",
+        "family_approval": ("Off" if rules.family_approval is None else
+                            f"On: the family is given {rules.family_approval} minutes"),
     }
+
+
+def choices(name: str) -> dict[str, list[dict[str, Any]]] | None:
+    """For a rule whose parts are hours: every hour each part may be, in
+    order, with the words for it. For any other rule, nothing. A screen
+    that offers hours to pick offers these, so it formats no hour and knows
+    no range; they are the range `check` judges by."""
+    parts = HOUR_PARTS.get(name)
+    if parts is None:
+        return None
+    return {part: [{"value": hour, "words": hour_words(hour)}
+                   for hour in range(least, most + 1)]
+            for part, (least, most) in parts.items()}
 
 
 def described(rules: Rules, unchanged: Rules) -> dict[str, Any]:
     """The rulebook as a screen needs it: the version, and for each rule its
     value, its value with nothing changed, the words to show it in, what it
-    may be and what it does. A screen formats nothing and decides nothing."""
+    may be, what it does, when a change of it takes effect and, for a rule
+    of hours, the hours to choose from. A screen formats nothing and
+    decides nothing."""
     now, before, words = values(rules), values(unchanged), shown(rules)
     return {
         "version": rules.version,
         "rules": [{"name": name, "title": TITLES[name], "value": now[name],
                    "unchanged": before[name], "shown": words[name],
-                   "may_be": MAY_BE[name], "does": DOES[name]} for name in NAMES],
+                   "may_be": MAY_BE[name], "does": DOES[name],
+                   "takes_effect": TAKES_EFFECT[name], "choices": choices(name)}
+                  for name in NAMES],
     }
 
 
@@ -309,10 +368,10 @@ def _new_value(rules: Rules, name: str, value: Any) -> Any:
         ok = _whole(value, *NO_SHOW_SEARCH)
     elif name == "offer_limit":
         ok = value is None or _whole(value, *LIMIT)
-    elif name == "quiet_hours":
-        ok = _parts(value, {"from": FROM, "until": UNTIL})
-    elif name == "office_hours":
-        ok = _parts(value, {"opens": OPENS, "closes": CLOSES})
+    elif name == "family_approval":
+        ok = value is None or _whole(value, *APPROVAL)
+    elif name in HOUR_PARTS:
+        ok = _parts(value, HOUR_PARTS[name])
     elif name == "rate_card":
         ok = (isinstance(value, Mapping) and bool(value) and all(
             isinstance(hours, str) and hours in HOURS

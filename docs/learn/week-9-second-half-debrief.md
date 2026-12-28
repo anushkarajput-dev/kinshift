@@ -183,8 +183,9 @@ five and six have passed, is the wave late?
 So a change touches nothing that exists. Each decision reads the rules when
 it is made (one reading for the whole decision, never two), and a timer set
 under the old wait runs at its old time. The owner who shortens the wait
-sees the old wait once more. That is written in the spec's table. It is not
-yet in what the API tells a screen (section 7).
+sees the old wait once more. That is written in the spec's table, and since
+the evening of 27 Dec 2026 in the API too: each rule comes with a
+`takes_effect` sentence.
 
 One case needed a line of code: a list made shorter than the waves already
 sent. The timer for wave three arrives and there is no wave three. It now
@@ -263,8 +264,8 @@ works. It has a test of its own that calls a good change bad.
 ### 5.12 An API that describes itself, and no screen
 
 `GET /api/rules` gives, for each rule, its value, its value with nothing
-changed, the value as a person reads it, what it may be, and a sentence
-saying what it does. A screen built on it
+changed, the value as a person reads it, what it may be, a sentence saying
+what it does, and one saying when a change takes effect. A screen built on it
 formats nothing and decides nothing, which is the web app's own rule. The
 screen is the other session's, and is agreed with the owner first.
 
@@ -327,10 +328,6 @@ screen is the other session's, and is agreed with the owner first.
 
 - **Nobody can use it without `curl`.** There is no screen. The API is
   complete and describes itself; a visitor to a sandbox cannot find it.
-- **The API does not say when a change takes effect.** Each rule has a
-  sentence for what it does and one for what it may be. "From the next
-  wave" is in the spec's table only, and it is the first thing an owner
-  will ask.
 - **Not deployed, and check 393 (on the live site) is not done.**
 - **The send job's second look never fired in a simulated run.** In 300
   agencies with rules changing, 171 offers brought a caregiver to
@@ -424,12 +421,12 @@ console):
 
 - `GET /api/rules` answers `{"version": 3, "rules": [...]}`, nine rules in a
   fixed order. Each is `{"name", "title", "value", "unchanged", "shown",
-  "may_be", "does"}`: `title` is the label, `shown` is the value as a person
+  "may_be", "does", "takes_effect"}`: `title` is the label, `shown` is the value as a person
   reads it ("3, then 5, then 10", "10 pm to 6 am", "No limit", the rate
   card's lines already formatted), `may_be` is the hint under the field, and
-  `does` is a sentence on what the rule does. It does not say when a change
-  takes effect: if the screen is to say that, the sentence is added to the
-  API first. `value` and `unchanged` are the same shape a change is sent
+  `does` is a sentence on what the rule does, and `takes_effect` is one on when
+  a change of it takes effect ("From the next wave sent. A wait already
+  running keeps its time."). `value` and `unchanged` are the same shape a change is sent
   in, so a form can be filled from `value` and "back to how it was" from
   `unchanged`.
 - `PUT /api/rules` takes `{"version": 3, "rules": {...}}` with only the

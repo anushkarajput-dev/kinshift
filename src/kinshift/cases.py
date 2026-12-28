@@ -2,7 +2,8 @@
 
 The timeline is the record of what happened. A case is one thing that is still
 waiting for a person: a shift nobody covered, a "yes, but", a chat that
-needs a human, or something said about a visit (a care case, spec 010). Each
+needs a human, something said about a visit (a care case, spec 010), or a
+visit kept for a caregiver whose family did not settle it (spec 014). Each
 is opened in the same transaction as the decision that caused it (rule 18), so
 a case can never exist without its cause, or the cause without its case.
 
@@ -81,6 +82,43 @@ async def open_for_condition(conn: AsyncConnection, tenant_id: UUID, shift_id: U
                   {"kind": "condition", "shift_id": str(shift_id),
                    "person_id": str(person_id), "messages": words})
     await _tell_simulated_owner(conn, tenant_id, case_id, "condition", shift_id, person_id)
+    return case_id
+
+
+# A moment in an approval case says who wrote too, when somebody did: the
+# case is about a caregiver, and the words on it are the family's.
+APPROVAL_NOTE = """
+    jsonb_build_array(jsonb_build_object(
+        'at', tenant_now(:t), 'reason', CAST(:reason AS text), 'by', CAST(:by AS text),
+        'messages', CAST(:messages AS jsonb)))
+"""
+
+
+async def open_for_approval(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
+                            offer_id: UUID, person_id: UUID, reason: str,
+                            words: list[str], by: UUID | None = None) -> UUID:
+    """A visit kept for a caregiver waits for the owner, because its family
+    was not asked or did not settle it (spec 014, section 3.5). `person_id`
+    is the caregiver; `words` are the family's (`by`), whole, if they wrote
+    any. The caller holds the shift's lock."""
+    case_id = (
+        await conn.execute(
+            text(
+                f"""
+                INSERT INTO cases (tenant_id, kind, shift_id, offer_id, person_id, reason,
+                                   notes, opened_at)
+                VALUES (:t, 'approval', :s, :o, :p, :reason, {APPROVAL_NOTE}, tenant_now(:t))
+                RETURNING id
+                """
+            ),
+            {"t": tenant_id, "s": shift_id, "o": offer_id, "p": person_id, "reason": reason,
+             "by": str(by) if by else None, "messages": to_json(words)},
+        )
+    ).scalar_one()
+    await _opened(conn, tenant_id, case_id, reason,
+                  {"kind": "approval", "shift_id": str(shift_id),
+                   "person_id": str(person_id), "messages": words})
+    await _tell_simulated_owner(conn, tenant_id, case_id, "approval", shift_id, person_id)
     return case_id
 
 

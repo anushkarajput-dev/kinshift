@@ -42,6 +42,11 @@ SAID = {
     "expired": "Did not answer",
     # Was confirmed for the shift, then cancelled or did not turn up.
     "cancelled": "Said yes, then dropped out",
+    # A family approves a replacement (spec 014).
+    "kept": "Said yes; waiting for the family's answer",
+    "in_line": "Said yes after someone else, and is waiting",
+    "refused": "Said yes; the family asked for someone else",
+    "let_go": "Said yes; you let them go",
 }
 
 OPEN_SHOWN = 100
@@ -74,7 +79,7 @@ async def list_cases(conn: AsyncConnection, tenant_id: UUID, state: str) -> list
         text(_CASES + order),
         {"t": tenant_id, "n": CLOSED_SHOWN if state == "closed" else OPEN_SHOWN},
     )
-    return await _who_wrote(conn, [_case(row) for row in rows])
+    return await _kept_for(conn, await _who_wrote(conn, [_case(row) for row in rows]))
 
 
 async def one_case(conn: AsyncConnection, tenant_id: UUID, case_id: UUID) -> dict:
@@ -83,7 +88,62 @@ async def one_case(conn: AsyncConnection, tenant_id: UUID, case_id: UUID) -> dic
     ).first()
     if row is None:
         raise cases.NotFound("There is no such case.")
-    return (await _who_wrote(conn, [_case(row)]))[0]
+    return (await _kept_for(conn, await _who_wrote(conn, [_case(row)])))[0]
+
+
+async def _kept_for(conn: AsyncConnection, listed: list[dict]) -> list[dict]:
+    """An approval case says what a page needs to show it (spec 014, section
+    3.10): who the visit is kept for, the question and when it went, when the
+    family's time was up, and what they have written since, whole."""
+    ids = [case["id"] for case in listed if case["kind"] == "approval"]
+    if not ids:
+        return listed
+    waits = {
+        str(row.case_id): row for row in await conn.execute(
+            text(
+                """
+                SELECT a.case_id, a.state, a.why, a.minutes, a.due_at, a.ended_at,
+                       p.name AS caregiver, f.name AS family, m.body AS question, m.sent_at
+                FROM approvals a
+                JOIN people p ON p.id = a.caregiver_id
+                JOIN people f ON f.id = a.family_id
+                LEFT JOIN messages m ON m.id = a.question_message_id
+                WHERE a.case_id = ANY(CAST(:ids AS uuid[]))
+                """
+            ),
+            {"ids": ids},
+        )
+    }
+    since: dict[str, list[dict]] = {}
+    for row in await conn.execute(
+            text(
+                """
+                SELECT a.case_id, i.body, i.occurred_at
+                FROM approvals a
+                JOIN conversations c ON c.person_id = a.family_id
+                JOIN messages i ON i.conversation_id = c.id
+                WHERE a.case_id = ANY(CAST(:ids AS uuid[])) AND i.direction = 'in'
+                  AND i.id > a.question_message_id
+                ORDER BY i.id
+                """
+            ),
+            {"ids": ids}):
+        since.setdefault(str(row.case_id), []).append(
+            {"at": row.occurred_at.isoformat(), "body": row.body})
+    for case in listed:
+        wait = waits.get(case["id"])
+        if wait is not None:
+            case["approval"] = {
+                "state": wait.state, "why": wait.why,
+                "kept_for": wait.caregiver, "family": wait.family,
+                "question": wait.question,
+                "asked_at": wait.sent_at.isoformat() if wait.sent_at else None,
+                "minutes": wait.minutes,
+                "due_at": wait.due_at.isoformat() if wait.due_at else None,
+                "ended_at": wait.ended_at.isoformat() if wait.ended_at else None,
+                "since": since.get(case["id"], []),
+            }
+    return listed
 
 
 async def _who_wrote(conn: AsyncConnection, listed: list[dict]) -> list[dict]:
@@ -742,6 +802,8 @@ def _case(row: Any) -> dict:
         "chat": None if row.person_id is None else {
             "person_id": str(row.person_id), "name": row.person, **_chat_state(row.held),
         },
+        # Filled in for an approval case by `_kept_for`.
+        "approval": None,
         "actions": owner.allowed(
             row.kind, is_open=row.status == "open", shift_status=row.shift_status,
             ended=bool(row.ended), held=row.held,

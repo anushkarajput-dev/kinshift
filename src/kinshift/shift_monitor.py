@@ -16,13 +16,14 @@ the same way as two caregivers.
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import cases, events, gateway, jobs, router, rulebook
+from kinshift import approvals, cases, events, gateway, jobs, router, rulebook
 from kinshift.cases import Refused
 from kinshift.db import from_json
 from kinshift.interpreter import Interpretation
@@ -56,9 +57,13 @@ REPLACEMENT_TRAVEL = 45 * 60
 # them names a shift, and no two shifts of one person are a minute apart, so
 # a second one within the minute is always a repeat.
 ONCE_A_MINUTE = {"filled", "no_longer_needed", "coordinator_will_reply",
-                 "checked_in", "reminder_confirmed", "too_early"}
+                 "checked_in", "reminder_confirmed", "too_early", "approval_still_waiting"}
 
-OPEN_OFFERS = "SELECT count(*) FROM offers WHERE shift_id = :s AND status = 'sent'"
+# Offers somebody may still say yes to, and yeses in line behind a caregiver
+# a family is being asked about (spec 014): while there is one, the search is
+# not over.
+OPEN_OFFERS = ("SELECT count(*) FROM offers WHERE shift_id = :s "
+               "AND status IN ('sent', 'in_line')")
 
 # True for a shift `o` that overlaps the shift in question, or sits too close to
 # it to leave time to rest. Used when choosing who to ask and again when someone
@@ -69,6 +74,19 @@ CLASH = """
     AND o.status IN ('scheduled', 'confirmed', 'checked_in', 'completed')
     AND o.starts_at < CAST(:ends AS timestamptz) + make_interval(hours => :rest)
     AND o.ends_at > CAST(:starts AS timestamptz) - make_interval(hours => :rest)
+"""
+
+# "Booked while kept" (spec 014, section 3.9): a visit kept for a caregiver
+# while its family is asked counts as theirs wherever a clash is looked for.
+# `{who}` is the caregiver. Someone only in line is not counted.
+KEPT_CLASH = """
+    EXISTS (
+        SELECT 1 FROM offers k JOIN shifts o ON o.id = k.shift_id
+        WHERE k.caregiver_id = {who} AND k.status = 'kept' AND o.status = 'awaiting_family'
+          AND o.id <> :shift
+          AND o.starts_at < CAST(:ends AS timestamptz) + make_interval(hours => :rest)
+          AND o.ends_at > CAST(:starts AS timestamptz) - make_interval(hours => :rest)
+    )
 """
 
 
@@ -159,6 +177,10 @@ async def handle_reply(
         return
 
     await _set_unclear(conn, conversation_id, 0)
+    if (item.kind == "own_shift" and item.offer_id is not None
+            and await approvals.about_a_yes(conn, tenant_id, item, person_id, intent, reply)):
+        # About a visit they said yes to and are waiting to hear about.
+        return
     if intent == "cancel":
         done = await cancel_shift(conn, tenant_id, item.shift_id, person_id, reply)
         if not done:
@@ -213,7 +235,8 @@ async def hold_messages(conn: AsyncConnection, tenant_id: UUID, person_id: UUID,
 async def cancel_shift(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
                        caregiver_id: UUID, reply) -> bool:
     shift = await lock_shift(conn, shift_id)
-    if shift.status == "searching" and shift.cancelled_by == caregiver_id:
+    if (shift.status in ("searching", "awaiting_family")
+            and shift.cancelled_by == caregiver_id):
         # Their shift was already being covered and now they say they are not
         # coming. The search carries on; they just cannot have it back.
         await conn.execute(
@@ -271,7 +294,7 @@ async def start_search(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID, *
         await conn.execute(
             text(
                 """
-                UPDATE shifts SET status = 'searching', search_wave = 0,
+                UPDATE shifts SET status = 'searching', search_wave = 0, wave_due = false,
                     search_round = search_round + 1,
                     -- stop at the shift's start, unless it has already started
                     search_deadline = CASE WHEN starts_at > tenant_now(:t)
@@ -312,12 +335,27 @@ async def wave_timer(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
 
 async def deadline_timer(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID,
                          search_round: int) -> None:
-    if (await lock_shift(conn, shift_id)).search_round == search_round:
-        await escalate(conn, tenant_id, shift_id, "Nobody accepted before the deadline")
+    shift = await lock_shift(conn, shift_id)
+    if shift.search_round != search_round:
+        return
+    # While a visit waits for a family `escalate` does nothing; and while a
+    # yes is in line it is looked at first (spec 014, section 3.7). Whoever
+    # ends the wait or empties the line sees that the time has run out.
+    if shift.status == "searching" and await approvals.anyone_in_line(conn, shift_id):
+        return
+    await escalate(conn, tenant_id, shift_id, "Nobody accepted before the deadline")
 
 
 async def send_wave(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID) -> None:
     shift = await lock_shift(conn, shift_id)
+    if shift.status == "awaiting_family" or (
+            shift.status == "searching" and await approvals.anyone_in_line(conn, shift_id)):
+        # No new wave while a family is asked or a yes is in line. A wave
+        # that falls due then is remembered, not lost: it is sent when the
+        # wait ends with nobody confirmed (spec 014, section 3.7).
+        await conn.execute(text("UPDATE shifts SET wave_due = true WHERE id = :s"),
+                           {"s": shift_id})
+        return
     if shift.status != "searching":
         return
     # One reading of the rules for the whole wave: its size, who may be asked
@@ -420,7 +458,18 @@ async def accept_offer(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID,
             text("SELECT status, reason FROM offers WHERE id = :o"), {"o": offer_id}
         )
     ).one()
-    if shift.status != "searching" or offer.status != "sent":
+    if offer.status in ("kept", "in_line"):
+        # Two of their messages were read at once, and the first has already
+        # kept the visit for them or put them in line.
+        await reply("approval_still_waiting", "Still waiting for the family's answer",
+                    when=router.when(shift.starts_at, shift.zone))
+        return
+    # A yes while the family is asked about someone else, or while a yes
+    # given earlier is being looked at, goes in line behind it (spec 014).
+    behind = offer.status == "sent" and (
+        shift.status == "awaiting_family"
+        or (shift.status == "searching" and await approvals.anyone_in_line(conn, shift_id)))
+    if not behind and (shift.status != "searching" or offer.status != "sent"):
         # If their offer was withdrawn or expired, they were told so at that
         # moment; saying it again a second later would be a duplicate.
         if offer.status not in ("withdrawn", "expired"):
@@ -428,23 +477,59 @@ async def accept_offer(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID,
                         when=router.when(shift.starts_at, shift.zone))
         return
     # They were free when asked. They may have taken another shift since.
-    if await _clashes(conn, caregiver_id, shift):
-        await conn.execute(
-            text(
-                "UPDATE offers SET status = 'withdrawn', closed_at = tenant_now(:t) "
-                "WHERE id = :o"
-            ),
-            {"t": tenant_id, "o": offer_id},
-        )
-        await events.record(
-            conn, tenant_id, "offer.withdrawn", subject_type="offer", subject_id=str(offer_id),
-            reason="Said yes, but has since taken another shift too close to this one",
-            data={"shift_id": str(shift_id), "caregiver_id": str(caregiver_id)},
-        )
-        await reply("clashes_with_your_shift", "Their other shift is too close to this one")
+    if await cannot_take(conn, tenant_id, shift, offer_id, caregiver_id, reply):
         await _escalate_if_exhausted(conn, tenant_id, shift_id)
         return
+    if behind:
+        await approvals.joins_the_line(conn, tenant_id, shift, offer_id, caregiver_id, reply)
+        return
 
+    # The owner's rule (spec 014): with it on, a yes may keep the visit for
+    # her while the client's family is asked. With it off this reads nothing
+    # and the step is "confirm" with no reason, as it always was.
+    step = await approvals.at_a_yes(conn, shift)
+    if step.kind != "confirm":
+        await approvals.keep(conn, tenant_id, shift, offer_id, caregiver_id, step, reply)
+        return
+    await confirm_yes(conn, tenant_id, shift, offer_id, caregiver_id, offer.reason, step, reply)
+
+
+async def cannot_take(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift", offer_id: UUID,
+                      caregiver_id: UUID, tell) -> bool:
+    """If this caregiver now holds a visit too close to this one, their offer
+    is withdrawn and they are told which kind of visit is in the way. The
+    caller holds their lock and the shift's."""
+    clash = await _clash(conn, caregiver_id, shift)
+    if clash is None:
+        return False
+    await conn.execute(
+        text(
+            "UPDATE offers SET status = 'withdrawn', closed_at = tenant_now(:t) "
+            "WHERE id = :o"
+        ),
+        {"t": tenant_id, "o": offer_id},
+    )
+    await events.record(
+        conn, tenant_id, "offer.withdrawn", subject_type="offer", subject_id=str(offer_id),
+        reason="Said yes, but has since taken another shift too close to this one",
+        data={"shift_id": str(shift.id), "caregiver_id": str(caregiver_id)},
+    )
+    if clash == "kept":
+        # The other visit is not theirs yet: a sentence of its own.
+        await tell("clashes_with_kept_shift",
+                   "A visit kept for them while its family is asked is too close to this one")
+    else:
+        await tell("clashes_with_your_shift", "Their other shift is too close to this one")
+    return True
+
+
+async def confirm_yes(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift", offer_id: UUID,
+                      caregiver_id: UUID, asked_because: str, step: "approvals.Step",
+                      tell) -> None:
+    """Confirm the first caregiver to say yes, with no family asked first:
+    the rule is off, or `step.why` says why not. `tell` says a fixed sentence
+    to the caregiver. The caller holds their lock and the shift's."""
+    shift_id = shift.id
     await conn.execute(
         text(
             "UPDATE offers SET status = 'accepted', closed_at = tenant_now(:t) WHERE id = :o"
@@ -466,11 +551,17 @@ async def accept_offer(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID,
     when = router.when(shift.starts_at, shift.zone)
     await events.record(
         conn, tenant_id, "shift.confirmed", subject_type="shift", subject_id=str(shift_id),
-        reason=f"First to say yes. Asked because: {offer.reason}",
-        data={"caregiver_id": str(caregiver_id), "offer_id": str(offer_id)},
+        reason="First to say yes. "
+               + (f"{approvals.NOT_ASKED[step.why]}. " if step.why else "")
+               + f"Asked because: {asked_because}",
+        # From version 1 the step says which rules it read and when it read
+        # the clock: whether a family is asked depends on the hour.
+        data={"caregiver_id": str(caregiver_id), "offer_id": str(offer_id),
+              **({"not_asked": step.why} if step.why else {}),
+              **shift.rules.stamp_at(shift.now)},
     )
-    await reply("confirmed", "Confirming the shift", name=name, when=when,
-                client=shift.client_name, area=shift.area)
+    await tell("confirmed", "Confirming the shift", name=name, when=when,
+               client=shift.client_name, area=shift.area)
     await _close_other_offers(conn, tenant_id, shift_id, "withdrawn", "filled",
                               "The shift was filled by someone else")
     if shift.family_id is not None:
@@ -550,6 +641,7 @@ _NOW = {
     "scheduled": "booked", "open": "about to be searched for", "searching": "being searched for",
     "confirmed": "covered", "checked_in": "under way", "completed": "over",
     "escalated": "waiting for you", "unfilled": "closed as unfilled", "cancelled": "cancelled",
+    "awaiting_family": "waiting for the family's answer",
 }
 
 
@@ -581,15 +673,21 @@ async def search_again(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift",
 
 
 async def put_on_shift(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift",
-                       caregiver_id: UUID, *, condition_offer: UUID | None = None) -> str:
-    """The owner puts a caregiver on a shift: someone they chose, or someone
-    whose "yes, but" they accept (`condition_offer`). Returns the caregiver's name.
+                       caregiver_id: UUID, *, condition_offer: UUID | None = None,
+                       kept: Any = None) -> str:
+    """The owner puts a caregiver on a shift: someone they chose, someone
+    whose "yes, but" they accept (`condition_offer`), or the one a visit is
+    kept for while its family did not settle it (`kept`, her wait: spec 014).
+    Returns the caregiver's name.
 
     The only thing that stops the owner is a clash (rule 15). The agent's other
     reasons for not asking someone are the owner's to overrule.
     """
-    said_yes = condition_offer is not None
-    _must_still_be(shift, ("searching", "escalated"))
+    said_yes = condition_offer is not None or kept is not None
+    # A visit that waits for a family is given to nobody but the one it is
+    # kept for: assigning someone else, or accepting a "yes, but", is refused.
+    _must_still_be(shift, ("awaiting_family",) if kept is not None
+                   else ("searching", "escalated"))
     person = (
         await conn.execute(
             text("SELECT name, language FROM people WHERE id = :p AND role = 'caregiver'"),
@@ -603,20 +701,27 @@ async def put_on_shift(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift",
                       f"within {REST_HOURS} hours of it.")
 
     await events.record(
-        conn, tenant_id, "owner.accepted_condition" if said_yes else "owner.assigned",
+        conn, tenant_id,
+        "owner.confirmed_kept" if kept is not None
+        else "owner.accepted_condition" if said_yes else "owner.assigned",
         subject_type="shift", subject_id=str(shift.id),
-        reason="The owner accepted a yes with a condition" if said_yes
+        reason="The owner confirmed the caregiver the visit was kept for" if kept is not None
+        else "The owner accepted a yes with a condition" if said_yes
         else "The owner chose a caregiver by hand",
-        data={"caregiver_id": str(caregiver_id), "name": person.name},
+        data={"caregiver_id": str(caregiver_id), "name": person.name,
+              **({"approval_id": str(kept.id), "offer_id": str(kept.offer_id)}
+                 if kept is not None else {})},
     )
-    # Their own offer, if one is open or waiting on a condition, is the accepted one.
+    # Their own offer, if one is open, kept or waiting on a condition, is the
+    # accepted one.
     await conn.execute(
         text(
             "UPDATE offers SET status = 'accepted', closed_at = tenant_now(:t) "
             "WHERE shift_id = :s AND caregiver_id = :p AND (status = 'sent' "
-            "OR (status = 'conditional' AND id = CAST(:offer AS uuid)))"
+            "OR (status IN ('conditional', 'kept') AND id = CAST(:offer AS uuid)))"
         ),
-        {"t": tenant_id, "s": shift.id, "p": caregiver_id, "offer": condition_offer},
+        {"t": tenant_id, "s": shift.id, "p": caregiver_id,
+         "offer": kept.offer_id if kept is not None else condition_offer},
     )
     await conn.execute(
         text(
@@ -636,7 +741,8 @@ async def put_on_shift(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift",
     when = router.when(shift.starts_at, shift.zone)
     await events.record(
         conn, tenant_id, "shift.confirmed", subject_type="shift", subject_id=str(shift.id),
-        reason="The owner accepted their yes, with a condition" if said_yes
+        reason="The owner confirmed them; the family had not settled it" if kept is not None
+        else "The owner accepted their yes, with a condition" if said_yes
         else "Assigned by the owner",
         data={"caregiver_id": str(caregiver_id), "by": "owner"},
     )
@@ -650,7 +756,10 @@ async def put_on_shift(conn: AsyncConnection, tenant_id: UUID, shift: "_Shift",
     if shift.family_id is not None:
         await gateway.notify(
             conn, tenant_id, shift.family_id,
-            render("family_replacement_details" if said_yes else "family_replacement",
+            # A "yes, but" has details the owner will tell the family; a
+            # plain yes, kept or chosen, has none.
+            render("family_replacement_details" if condition_offer is not None
+                   else "family_replacement",
                    await _language(conn, shift.family_id), caregiver=person.name, when=when),
             reason="Telling the family who is coming", shift_id=shift.id,
         )
@@ -889,13 +998,16 @@ async def attend(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID, person_
     if holds_it and shift.status == "checked_in":
         await reply("checked_in", "Already checked in", name=name)
         return None
-    if had_it and shift.status == "searching" and await _clashes(conn, person_id, shift):
+    being_covered = shift.status in ("searching", "awaiting_family")
+    if had_it and being_covered and await _clashes(conn, person_id, shift):
         # Found by the simulator: while this shift was being covered they took
         # another one next to it. Giving this one back would leave them with both.
         await reply("coordinator_will_reply", "They now hold another shift too close to this one")
         return "A caregiver turned up for a shift being covered, but has since taken another shift"
-    if had_it and shift.status == "searching":
-        # Rule 9: they turned up and nobody else has been confirmed. It is theirs.
+    if had_it and being_covered:
+        # Rule 9: they turned up and nobody else has been confirmed. It is
+        # theirs, also while a family is being asked about someone else: a
+        # visit kept for a caregiver has been given to nobody (spec 014, 3.8).
         await conn.execute(
             text(
                 "UPDATE shifts SET status = 'scheduled', caregiver_id = :p, cancelled_by = NULL "
@@ -904,10 +1016,18 @@ async def attend(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID, person_
             {"p": person_id, "s": shift_id},
         )
         await _mark_attending(conn, tenant_id, shift, person_id, arriving)
+        # A wait for a family ends here, and the step says which (spec 014).
+        # Whether its family had been asked decides if they are told. The
+        # caregiver it was kept for and everyone in line are told with the
+        # others, just below, in one named order.
+        ended = (await approvals.reclaimed(conn, tenant_id, shift)
+                 if shift.status == "awaiting_family" else None)
+        family_asked = ended is not None and ended.question_message_id is not None
         await events.record(
             conn, tenant_id, "shift.reclaimed", subject_type="shift", subject_id=str(shift_id),
             reason="The booked caregiver turned up while the search was still running",
-            data={"caregiver_id": str(person_id)},
+            data={"caregiver_id": str(person_id),
+                  **({"approval_id": str(ended.id)} if ended is not None else {})},
         )
         await _close_other_offers(conn, tenant_id, shift_id, "withdrawn", "no_longer_needed",
                                   "The booked caregiver is coming after all")
@@ -915,6 +1035,13 @@ async def attend(conn: AsyncConnection, tenant_id: UUID, shift_id: UUID, person_
                                  "The booked caregiver is coming after all")
         await reply("checked_in" if arriving else "shift_returned",
                     "Giving the shift back to its caregiver", name=name, when=when)
+        if family_asked:
+            await gateway.notify(
+                conn, tenant_id, shift.family_id,
+                render("approval_no_change", await _language(conn, shift.family_id),
+                       when=when),
+                reason="Telling the family their usual caregiver is coming after all",
+                shift_id=shift_id)
         if not arriving and shift.opened_because == "no_show":
             # Their first no-show timer has been used up; they still have to arrive.
             await jobs.enqueue(
@@ -1053,13 +1180,22 @@ async def _when(conn: AsyncConnection, shift_id: UUID) -> str:
 
 async def _clashes(conn: AsyncConnection, person_id: UUID, shift: "_Shift") -> bool:
     """Does this person hold another shift overlapping this one, or too close to it?"""
-    return (
+    return await _clash(conn, person_id, shift) is not None
+
+
+async def _clash(conn: AsyncConnection, person_id: UUID, shift: "_Shift") -> str | None:
+    """What stands in the way of this person taking this shift: "booked" for
+    a shift of their own too close to it, "kept" for a visit kept for them
+    while its family is asked (spec 014, section 3.9), or None."""
+    row = (
         await conn.execute(
-            text(f"SELECT EXISTS (SELECT 1 FROM shifts o WHERE o.caregiver_id = :p AND {CLASH})"),
+            text(f"SELECT EXISTS (SELECT 1 FROM shifts o WHERE o.caregiver_id = :p AND {CLASH}) "
+                 f"AS booked, {KEPT_CLASH.format(who=':p')} AS kept"),
             {"p": person_id, "shift": shift.id, "starts": shift.starts_at,
              "ends": shift.ends_at, "rest": REST_HOURS},
         )
-    ).scalar_one()
+    ).one()
+    return "booked" if row.booked else "kept" if row.kept else None
 
 
 class _Shift:
@@ -1082,6 +1218,9 @@ class _Shift:
         self.checked_out_at: datetime | None = row.checked_out_at
         self.left_by: str | None = row.left_by
         self.booking: int = row.booking  # goes up each time the shift is given to someone
+        self.search_deadline: datetime | None = row.search_deadline
+        # A wave fell due while a family was being asked, and was not sent.
+        self.wave_due: bool = row.wave_due
         self.pincode: str | None = row.pincode
         self.prefs: dict = from_json(row.prefs)
         self.area: str = self.prefs.get("area") or (row.pincode or "")
@@ -1097,7 +1236,7 @@ _SHIFT = """
     SELECT s.status, s.caregiver_id, s.cancelled_by, s.client_id, s.starts_at,
            s.ends_at, s.search_wave, s.search_round, s.gave_up_ids,
            s.opened_because, s.confirmed_at, s.checked_in_at, s.checked_out_at,
-           s.left_by, s.booking,
+           s.left_by, s.booking, s.search_deadline, s.wave_due,
            c.name AS client_name, c.family_id,
            c.pincode, c.prefs, t.timezone, t.settings, tenant_now(s.tenant_id) AS now
     FROM shifts s
@@ -1123,6 +1262,11 @@ _WOULD_NOT_ASK = {
     "sent": "they have been asked and have not answered yet",
     "expired": "they were asked in this search and did not answer",
     "withdrawn": "they were asked in this search and did not answer",
+    # A family approves a replacement (spec 014).
+    "kept": "the visit is kept for them while the family is asked",
+    "in_line": "they said yes after someone else, and are waiting",
+    "refused": "the family asked for someone else for this visit",
+    "let_go": "you let them go for this visit",
 }
 
 
@@ -1180,9 +1324,9 @@ async def _candidates(conn: AsyncConnection, tenant_id: UUID,
         text(
             f"""
             SELECT p.id, p.language, p.pincode, p.attrs, p.phone,
-                EXISTS (
+                (EXISTS (
                     SELECT 1 FROM shifts o WHERE o.caregiver_id = p.id AND {CLASH}
-                ) AS busy,
+                ) OR {KEPT_CLASH.format(who='p.id')}) AS busy,
                 EXISTS (
                     SELECT 1 FROM shifts h
                     WHERE h.caregiver_id = p.id AND h.client_id = :client AND h.id <> :shift
@@ -1342,7 +1486,10 @@ async def _close_other_offers(conn: AsyncConnection, tenant_id: UUID, shift_id: 
                 # database moves rows (spec 002, section 6).
                 "WITH closed AS ("
                 "UPDATE offers SET status = :status, closed_at = tenant_now(:t) "
-                "WHERE shift_id = :s AND status = 'sent' RETURNING caregiver_id) "
+                # ... everyone still thinking, and with them anyone in line
+                # and the caregiver a visit was kept for (spec 014).
+                "WHERE shift_id = :s AND status IN ('sent', 'in_line', 'kept') "
+                "RETURNING caregiver_id) "
                 "SELECT closed.caregiver_id FROM closed "
                 "JOIN people p ON p.id = closed.caregiver_id "
                 "ORDER BY p.phone, closed.caregiver_id"

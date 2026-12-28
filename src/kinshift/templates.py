@@ -501,6 +501,112 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "hindi": "आपका संदेश मिल गया है। कोऑर्डिनेटर आपसे जल्द बात करेंगे। यहाँ आप पूछ "
                  "सकते हैं कि कौन आ रहा है, और केयरगिवर आ गए या नहीं।",
     },
+    # --- a family approves a replacement (spec 014). Fixed sentences only.
+    # To the caregiver a visit is kept for, and to one who said yes after her.
+    "approval_wait": {
+        "hinglish": "Dhanyavaad {name} ji. {when} ki shift ke liye hum parivaar se pooch rahe "
+                    "hain. {minutes} minute ke andar aapko bata denge.",
+        "english": "Thank you {name}, we are checking with the family about the shift "
+                   "starting {when}. You will hear from us within {minutes} minutes.",
+        "hindi": "धन्यवाद {name} जी। {when} की शिफ्ट के लिए हम परिवार से पूछ रहे हैं। "
+                 "{minutes} मिनट के अंदर आपको बता देंगे।",
+    },
+    "approval_with_coordinator": {
+        "hinglish": "Dhanyavaad {name} ji. {when} ki shift ke baare mein coordinator aapse "
+                    "confirm karenge.",
+        "english": "Thank you {name}, the coordinator will confirm the shift starting {when} "
+                   "with you.",
+        "hindi": "धन्यवाद {name} जी। {when} की शिफ्ट के बारे में कोऑर्डिनेटर आपसे कन्फ़र्म "
+                 "करेंगे।",
+    },
+    "approval_lapsed": {
+        "hinglish": "{name} ji, {when} ki shift ke liye parivaar ka jawab abhi nahi aaya hai. "
+                    "Coordinator aapse confirm karenge.",
+        "english": "{name}, we are still waiting to hear from the family about the shift "
+                   "starting {when}. The coordinator will confirm with you.",
+        "hindi": "{name} जी, {when} की शिफ्ट के लिए परिवार का जवाब अभी नहीं आया है। "
+                 "कोऑर्डिनेटर आपसे कन्फ़र्म करेंगे।",
+    },
+    "approval_in_line": {
+        "hinglish": "Dhanyavaad {name} ji. {when} ki shift ke liye aapse thodi der pehle kisi "
+                    "ne haan kaha hai aur hum parivaar se confirm kar rahe hain. Jo bhi ho, "
+                    "aapko bata denge.",
+        "english": "Thank you {name}, someone said yes to the shift starting {when} just "
+                   "before you and we are confirming with the family. We will tell you "
+                   "either way.",
+        "hindi": "धन्यवाद {name} जी। {when} की शिफ्ट के लिए आपसे थोड़ी देर पहले किसी ने हाँ "
+                 "कहा है और हम परिवार से कन्फ़र्म कर रहे हैं। जो भी हो, आपको बता देंगे।",
+    },
+    "approval_still_waiting": {
+        "hinglish": "{when} ki shift ke liye abhi jawab ka intezaar hai. Jo bhi ho, aapko "
+                    "bata denge.",
+        "english": "We are still waiting for an answer about the shift starting {when}. "
+                   "We will tell you either way.",
+        "hindi": "{when} की शिफ्ट के लिए अभी जवाब का इंतज़ार है। जो भी हो, आपको बता देंगे।",
+    },
+    "approval_not_this_time": {
+        "hinglish": "{name} ji, {when} ki shift ke liye parivaar ne is baar kisi aur ko chaha "
+                    "hai. Haan kehne ke liye dhanyavaad.",
+        "english": "{name}, the family has asked for someone else this time for the shift "
+                   "starting {when}. Thank you for saying yes.",
+        "hindi": "{name} जी, {when} की शिफ्ट के लिए परिवार ने इस बार किसी और को चाहा है। "
+                 "हाँ कहने के लिए धन्यवाद।",
+    },
+    "approval_let_go": {
+        "hinglish": "{name} ji, {when} ki shift is baar aapko nahi mil payegi. Haan kehne ke "
+                    "liye dhanyavaad.",
+        "english": "{name}, the shift starting {when} will not be yours this time. Thank you "
+                   "for saying yes.",
+        "hindi": "{name} जी, {when} की शिफ्ट इस बार आपको नहीं मिल पाएगी। हाँ कहने के लिए "
+                 "धन्यवाद।",
+    },
+    "clashes_with_kept_shift": {
+        "hinglish": "Maaf kijiye, yeh shift us shift ke bahut paas hai jiske liye hum "
+                    "parivaar se pooch rahe hain, isliye yeh aapko nahi di ja sakti.",
+        "english": "Sorry, this shift is too close to the one we are checking with a family "
+                   "for you, so it cannot be given to you.",
+        "hindi": "माफ़ कीजिए, यह शिफ्ट उस शिफ्ट के बहुत पास है जिसके लिए हम परिवार से पूछ "
+                 "रहे हैं, इसलिए यह आपको नहीं दी जा सकती।",
+    },
+    # To the family. Each names a caregiver, a client or a time, and nothing else.
+    "approval_ask": {
+        "hinglish": "Namaste, {client} ki {when} ki shift ke liye {caregiver} ji aa sakte "
+                    "hain. Kya yeh theek hai? Haan ya Na likh dijiye.",
+        "english": "Hello, {caregiver} can cover the shift with {client} starting {when}. "
+                   "Is that all right with you? Please reply Yes or No.",
+        "hindi": "नमस्ते, {client} की {when} की शिफ्ट के लिए {caregiver} जी आ सकते हैं। "
+                 "क्या यह ठीक है? हाँ या ना लिख दीजिए।",
+    },
+    "approval_thanks": {
+        "hinglish": "Dhanyavaad. {when} ki shift ke liye {caregiver} ji confirm ho gaye hain.",
+        "english": "Thank you. {caregiver} is confirmed for the shift starting {when}.",
+        "hindi": "धन्यवाद। {when} की शिफ्ट के लिए {caregiver} जी कन्फ़र्म हो गए हैं।",
+    },
+    "approval_arranging": {
+        "hinglish": "Theek hai. {when} ki shift ke liye hum kisi aur ka intezaam kar rahe "
+                    "hain aur aapko bata denge.",
+        "english": "Understood. We are arranging someone else for the shift starting {when} "
+                   "and will let you know.",
+        "hindi": "ठीक है। {when} की शिफ्ट के लिए हम किसी और का इंतज़ाम कर रहे हैं और आपको "
+                 "बता देंगे।",
+    },
+    "approval_cannot_come": {
+        "hinglish": "Namaste, {when} ki shift ke liye {caregiver} ji ab nahi aa payenge. Hum "
+                    "kisi aur ka intezaam kar rahe hain; aapko jawab dene ki zaroorat nahi "
+                    "hai.",
+        "english": "Hello, {caregiver} can no longer come for the shift starting {when}. We "
+                   "are arranging someone else; there is no need to reply.",
+        "hindi": "नमस्ते, {when} की शिफ्ट के लिए {caregiver} जी अब नहीं आ पाएँगे। हम किसी और "
+                 "का इंतज़ाम कर रहे हैं; आपको जवाब देने की ज़रूरत नहीं है।",
+    },
+    "approval_no_change": {
+        "hinglish": "Namaste, {when} ki shift mein koi badlav nahi hai: aapke roz ke "
+                    "caregiver hi aa rahe hain.",
+        "english": "Hello, there is no change after all for the shift starting {when}: your "
+                   "usual caregiver is coming.",
+        "hindi": "नमस्ते, {when} की शिफ्ट में कोई बदलाव नहीं है: आपके रोज़ के केयरगिवर ही आ "
+                 "रहे हैं।",
+    },
 }
 
 

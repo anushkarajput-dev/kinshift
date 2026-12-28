@@ -30,6 +30,7 @@ const shiftIdOf = (event: TimelineEvent): string | null =>
 const RINGS: Record<string, Rings> = {
   open: "open",
   searching: "looking",
+  awaiting_family: "looking",
   escalated: "failed",
   unfilled: "failed",
   cancelled: "failed",
@@ -44,6 +45,7 @@ const TITLES: Record<string, (client: string, caregiver: string) => string> = {
   scheduled: (client, caregiver) => `${caregiver} is booked for ${client}’s shift`,
   open: (client) => `${client}’s shift needs cover`,
   searching: (client) => `Asking who can cover ${client}’s shift`,
+  awaiting_family: (client) => `Asking the family who may cover ${client}’s shift`,
   confirmed: (client, caregiver) => `${caregiver} has ${client}’s shift`,
   checked_in: (client, caregiver) => `${caregiver} has arrived for ${client}’s shift`,
   completed: (client) => `${client}’s shift is done`,

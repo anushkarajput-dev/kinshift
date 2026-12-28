@@ -44,6 +44,13 @@ with the care cases (spec 010, section 3.11), with three workers. It writes
 docs/results/coordinator.md and leaves the other three files alone. With
 --owner a simulated owner also acts on every other kind of case; that run is
 printed and not written.
+
+    uv run python scripts/run_simulation.py --runs 300 --approval
+
+turns the owner's rule "a family approves a replacement" on for every agency
+from the start (spec 014, section 3.11), with simulated families who answer
+yes, no, something else or nothing, the simulated owner on, and three
+workers. It prints its counts and writes no file.
 """
 
 import argparse
@@ -368,6 +375,62 @@ def rules_report(outcomes: list[Outcome], runs: int, first_seed: int,
         f"Shifts that needed cover: {sum(o.needed_cover for o in outcomes)}; ended with a "
         f"caregiver: {sum(o.covered for o in outcomes)}. Enquiries: "
         f"{sum(o.enquiries for o in outcomes)}.",
+        # The tenth rule is off until the simulated owner turns it on (spec 014).
+        f"Visits kept for a caregiver while the rule was on: "
+        f"{sum(o.waits for o in outcomes)}, the family asked for "
+        f"{sum(o.waits_asked for o in outcomes)}; ended: "
+        + (", ".join(f"{how} {count}" for how, count in sorted(summed("waits_ended").items()))
+           or "none") + f". Yeses that went in line: {sum(o.in_line for o in outcomes)}. "
+        "Confirmed at a yes with no family asked, by why: "
+        + (", ".join(f"{why} {count}" for why, count
+                     in sorted(summed("families_not_asked").items())) or "none")
+        + ". Waits that became the owner's, by why: "
+        + (", ".join(f"{why} {count}" for why, count
+                     in sorted(summed("waits_to_owner").items())) or "none") + ".",
+    ]
+    lines += [f"- seed {o.seed}: {'; '.join(o.violations)}" for o in broken[:50]]
+    lines.append("Not written to any results file.")
+    return lines
+
+
+def approval_report(outcomes: list[Outcome], runs: int, first_seed: int,
+                    seconds: float) -> list[str]:
+    """The owner's rule on from the start in every agency, with a simulated
+    owner (spec 014, check 449). It only prints: no results file is about
+    this, and with three workers two runs of it differ by a few."""
+    from kinshift import approvals
+
+    def summed(name: str) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for outcome in outcomes:
+            for key, count in getattr(outcome, name).items():
+                found[key] = found.get(key, 0) + count
+        return found
+
+    def listed(counts: dict[str, int], names) -> str:
+        return ", ".join(f"{name} {counts.get(name, 0)}" for name in names)
+
+    broken = [o for o in outcomes if o.violations]
+    ended, to_owner, not_asked = (summed("waits_ended"), summed("waits_to_owner"),
+                                  summed("families_not_asked"))
+    waits, asked = sum(o.waits for o in outcomes), sum(o.waits_asked for o in outcomes)
+    lines = [
+        f"With a family approving a replacement: {runs} agencies (seeds {first_seed} to "
+        f"{first_seed + runs - 1}) with three workers in {seconds:.0f} seconds.",
+        f"Runs that broke a rule: {len(broken)} of {runs}.",
+        f"Shifts that needed cover: {sum(o.needed_cover for o in outcomes)}; ended with a "
+        f"caregiver: {sum(o.covered for o in outcomes)}.",
+        f"Visits kept for a caregiver: {waits}; the family was asked for {asked}, and "
+        f"{waits - asked} went straight to the owner.",
+        "How each wait ended: " + listed(ended, (
+            "approved", "refused", "confirmed", "let_go", "withdrawn", "reclaimed",
+            "still open")) + ".",
+        "Waits that became the owner's, by why: " + listed(to_owner, approvals.TO_OWNER) + ".",
+        "Confirmed at a yes with no family asked, by why: "
+        + listed(not_asked, approvals.NOT_ASKED) + ".",
+        f"Yeses that went in line behind someone: {sum(o.in_line for o in outcomes)}.",
+        f"The simulated owner acted {sum(o.owner_actions for o in outcomes)} times and was "
+        f"refused {sum(o.owner_refused for o in outcomes)} times on a screen out of date.",
     ]
     lines += [f"- seed {o.seed}: {'; '.join(o.violations)}" for o in broken[:50]]
     lines.append("Not written to any results file.")
@@ -376,7 +439,8 @@ def rules_report(outcomes: list[Outcome], runs: int, first_seed: int,
 
 async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
                front_desk: bool = False, recruiter: bool = False,
-               coordinator: bool = False, rules: bool = False) -> None:
+               coordinator: bool = False, rules: bool = False,
+               approval: bool = False) -> None:
     db = Database(Settings().database_url)
     gate = asyncio.Semaphore(parallel)
     started = time.perf_counter()
@@ -384,16 +448,20 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
     async def one(seed: int) -> Outcome:
         async with gate:
             return await run_scenario(
-                db, seed, owner=owner or rules,
-                workers=3 if owner or front_desk or recruiter or coordinator or rules else 1,
+                db, seed, owner=owner or rules or approval,
+                workers=3 if (owner or front_desk or recruiter or coordinator or rules
+                              or approval) else 1,
                 families=FAMILIES if front_desk or rules else 0,
                 applicants=APPLICANTS if recruiter else 0, care=coordinator or rules,
-                rules=rules)
+                rules=rules, approval=approval)
 
     outcomes = await asyncio.gather(*(one(first_seed + n) for n in range(runs)))
     await db.dispose()
     seconds = time.perf_counter() - started
 
+    if approval:
+        print("\n".join(approval_report(outcomes, runs, first_seed, seconds)))
+        return
     if rules:
         print("\n".join(rules_report(outcomes, runs, first_seed, seconds)))
         return
@@ -510,6 +578,9 @@ if __name__ == "__main__":
     parser.add_argument("--rules", action="store_true",
                         help="a simulated owner changes the rules, with an owner, families "
                              "and care all on; prints, and writes no file")
+    parser.add_argument("--approval", action="store_true",
+                        help="a family approves a replacement, on from the start, with an "
+                             "owner; prints, and writes no file")
     args = parser.parse_args()
     asyncio.run(main(args.runs, args.first_seed, args.parallel, args.owner, args.front_desk,
-                     args.recruiter, args.coordinator, args.rules))
+                     args.recruiter, args.coordinator, args.rules, args.approval))

@@ -81,6 +81,14 @@ async def labels_of(conn: AsyncConnection) -> dict[str, str]:
         labels[str(row.id)] = f"N:{labels.get(str(row.shift_id), '?')}/{row.booking}"
     for row in await conn.execute(text("SELECT id, client_id, week FROM weekly_questions")):
         labels[str(row.id)] = f"W:{labels.get(str(row.client_id), '?')}/{row.week}"
+    # A wait for a family by its visit and caregiver, and which one of theirs.
+    waits: dict[str, int] = {}
+    for row in await conn.execute(text(
+            "SELECT id, shift_id, caregiver_id FROM approvals ORDER BY seq")):
+        key = (f"A:{labels.get(str(row.shift_id), '?')}/"
+               f"{labels.get(str(row.caregiver_id), '?')}")
+        waits[key] = waits.get(key, 0) + 1
+        labels[str(row.id)] = f"{key}#{waits[key]}"
     return labels
 
 
@@ -135,7 +143,7 @@ async def run(args: argparse.Namespace) -> int:
         async with gate:
             outcome = await simulator.run_scenario(
                 db, seed, workers=args.workers, owner=args.owner, care=args.care,
-                notes=False if args.no_notes else None)
+                notes=False if args.no_notes else None, approval=args.approval)
             if outcome.violations:
                 broken.append((seed, outcome.violations))
 
@@ -232,6 +240,8 @@ def main() -> int:
     running.add_argument("--no-notes", action="store_true",
                          help="with --care: no note after a visit, no weekly question")
     running.add_argument("--owner", action="store_true", help="the simulated owner too")
+    running.add_argument("--approval", action="store_true",
+                         help="a family approves a replacement, on from the start (spec 014)")
     comparing = commands.add_parser("compare", help="compare two files of timelines")
     comparing.add_argument("a")
     comparing.add_argument("b")

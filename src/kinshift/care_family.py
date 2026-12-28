@@ -20,6 +20,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from kinshift import (
+    approvals,
     care_weekly,
     cases,
     coordinator,
@@ -214,8 +215,9 @@ class Visit:
 
 @dataclass(frozen=True)
 class FamilyMove:
-    """One move. `kind` is one of: emergency, problem, lookup, hand_over, and
-    since spec 011: fine, words, ask_again, not_answered, acknowledged."""
+    """One move. `kind` is one of: emergency, problem, lookup, hand_over;
+    since spec 011: fine, words, ask_again, not_answered, acknowledged; and
+    since spec 014: approve, refuse."""
 
     kind: str
     say: str
@@ -241,14 +243,29 @@ _READ_AS = {"change": "Asked to change a visit, as a model read it",
             "medical": "Asked a medical question, as a model read it"}
 
 
+def answer_to(bodies: Sequence[str], approval: "approvals.Asking | None") -> str | None:
+    """"yes" or "no" if these messages answer an open question about a
+    replacement, else None (spec 014, R93): the question went, it is the last
+    thing we said to them, they wrote after it, and together their messages
+    are a short plain yes or no, read as a caregiver's report answer is. Code
+    alone decides it, so no model is asked about such a batch."""
+    if approval is None or not approval.answerable:
+        return None
+    return {coordinator.YES: "yes", coordinator.NO: "no"}.get(
+        coordinator.read_answer(" ".join(bodies)))
+
+
 def family_move(bodies: Sequence[str], *, clients: int, visit: Visit | None,
-                weekly: Weekly | None = None, read: FamilyRead | None = None) -> FamilyMove:
+                weekly: Weekly | None = None, read: FamilyRead | None = None,
+                approval: "approvals.Asking | None" = None) -> FamilyMove:
     """What to do with a client's family's messages. The first rule that
     applies wins. `clients` is how many clients they are the contact for,
     `visit` their client's next visit that has not ended, and `weekly` their
     open weekly question, if they have one. `read` is a model's reading of
     the same messages, when one was asked: it is held beside code's own, and
-    where the two disagree the one that sends more to a person wins."""
+    where the two disagree the one that sends more to a person wins.
+    `approval` is the question about a replacement that is the last thing we
+    said to them, if one is (spec 014)."""
     said = " ".join(bodies).lower()
     about = read.about if read is not None else None
     # Wording on a list settles an open weekly question as a problem, whatever
@@ -266,6 +283,15 @@ def family_move(bodies: Sequence[str], *, clients: int, visit: Visit | None,
     if coordinator.sounds_like_complaint(bodies):
         return FamilyMove("problem", "care_family_told", "A client's family complained",
                           settles)
+    # The answer to a question about a replacement (spec 014, section 3.4):
+    # after what must reach a person, and before everything else. A weekly
+    # question is left as it is: this was not about the week.
+    answer = answer_to(bodies, approval)
+    if answer == "yes":
+        return FamilyMove("approve", "approval_thanks", "The family said yes to the replacement")
+    if answer == "no":
+        return FamilyMove("refuse", "approval_arranging",
+                          "The family said no to the replacement")
 
     def roster(with_someone: str, checked_in: str) -> FamilyMove:
         if clients != 1:
@@ -402,7 +428,7 @@ async def look(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) -> Famil
                 FROM shifts s LEFT JOIN people p ON p.id = s.caregiver_id
                 WHERE s.client_id = :c
                   AND s.status IN ('scheduled', 'confirmed', 'checked_in', 'open', 'searching',
-                                   'escalated')
+                                   'escalated', 'awaiting_family')
                   AND s.ends_at > tenant_now(:t)
                   AND s.starts_at <= tenant_now(:t) + make_interval(hours => :horizon)
                 ORDER BY s.starts_at, s.id LIMIT 1
@@ -455,8 +481,25 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
     seen = await look(conn, tenant_id, person_id)
     weekly = await care_weekly.open_for(conn, person_id,
                                         newest=max(message_ids, default=None))
+    newest = max(message_ids, default=None)
+    asking = await approvals.question_for(conn, person_id, newest)
     move = family_move(bodies, clients=seen.clients, visit=seen.visit, weekly=weekly,
-                       read=read)
+                       read=read, approval=asking)
+    kept = None
+    if move.kind in ("approve", "refuse"):
+        # A yes or a no to a question about a replacement. The question was
+        # read with no lock: under the visit's (the one order: the person,
+        # then the shift) it is looked at again, and it counts only if the
+        # wait still stands. The owner or the caregiver may have ended it.
+        assert asking is not None
+        kept = await shift_monitor.lock_shift(conn, asking.shift_id)
+        again = await approvals.question_for(conn, person_id, newest)
+        if (again is None or again.id != asking.id or kept.status != "awaiting_family"
+                or kept.ends_at <= kept.now):
+            again = None
+        asking = again
+        move = family_move(bodies, clients=seen.clients, visit=seen.visit, weekly=weekly,
+                           read=read, approval=asking)
     # An answer from the roster is read under the visit's lock (the one order:
     # the person, then the shift), so "she is booked" can never land on the
     # timeline after her cancellation. Rule I27 depends on it. Locking changes
@@ -477,10 +520,12 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
                           "Asked about a visit while the roster was changing")
     language = await coordinator._language(conn, person_id, bodies)
 
-    async def say(sentence: str, reason: str, **values: str) -> int | None:
+    async def say(sentence: str, reason: str, *, shift_id: UUID | None = None,
+                  **values: str) -> int | None:
+        # With `shift_id` the reply is part of that visit's story (spec 014).
         return await gateway.queue_reply(
             conn, tenant_id, conversation_id, render(sentence, language, **values),
-            reason=reason, not_if_just_said=sentence in ONCE_A_MINUTE)
+            reason=reason, not_if_just_said=sentence in ONCE_A_MINUTE, shift_id=shift_id)
 
     async def hand_over(reason: str) -> UUID:
         await events.record(
@@ -490,6 +535,22 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
                   "message_ids": message_ids})
         return await cases.note_chat(conn, tenant_id, person_id, reason, bodies)
 
+    async def to_the_wait() -> bool:
+        """Words that a person must read, from a family that is being asked
+        about a replacement: that wait is the owner's now, with these words
+        on its case (spec 014, section 3.4). True if there was such a wait.
+        Looked at under the visit's lock, which is taken after any other
+        visit's this move has locked: theirs is the later one."""
+        pending = await approvals.asked_of(conn, person_id)
+        if pending is None:
+            return False
+        waiting = await shift_monitor.lock_shift(conn, pending.shift_id)
+        pending = await approvals.asked_of(conn, person_id)
+        if pending is None or pending.shift_id != waiting.id:
+            return False
+        await approvals.other_words(conn, tenant_id, waiting, pending, person_id, bodies)
+        return True
+
     async def settle(case_id: UUID | None = None) -> None:
         """Save what became of their weekly question, once."""
         if weekly is not None and weekly.id is not None and move.weekly is not None:
@@ -497,7 +558,11 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
                                      reason=move.reason, message_ids=message_ids,
                                      case_id=case_id)
 
-    if move.kind == "lookup":
+    if move.kind in ("approve", "refuse"):
+        assert asking is not None and kept is not None
+        await (approvals.approved if move.kind == "approve" else approvals.refused)(
+            conn, tenant_id, kept, asking, message_ids, say)
+    elif move.kind == "lookup":
         visit = seen.visit
         assert visit is not None
         values = {"when": router.when(visit.starts_at, seen.zone)}
@@ -530,6 +595,7 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
                      "WHERE id = :c"),
                 {"t": tenant_id, "c": case_id})
         await settle(case_id)
+        await to_the_wait()
         await say(move.say, "Telling the family that a person will call")
     elif move.kind == "fine":
         await settle()
@@ -537,6 +603,7 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
     elif move.kind == "words":
         # Their own words, whole, to a person (rule 69).
         await settle(await hand_over(move.reason))
+        await to_the_wait()
         await say(move.say, "Telling the family that the coordinator will read this")
     elif move.kind == "ask_again":
         assert weekly is not None and weekly.id is not None
@@ -550,6 +617,15 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
             conn, tenant_id, "care.acknowledged", subject_type="conversation",
             subject_id=str(conversation_id), reason=move.reason,
             data={"family_id": str(person_id), "message_ids": message_ids})
+    elif await to_the_wait():
+        # Their words are on the wait's own case: one thing waits for the
+        # owner, not two. The step that says a person was told is as always.
+        await events.record(
+            conn, tenant_id, "owner.notified", subject_type="conversation",
+            subject_id=str(conversation_id), reason=move.reason,
+            data={"person_id": str(person_id), "messages": bodies,
+                  "message_ids": message_ids})
+        await say(move.say, "Handed to the owner")
     else:
         await hand_over(move.reason)
         await say(move.say, "Handed to the owner")

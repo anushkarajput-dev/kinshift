@@ -288,6 +288,11 @@ class RuleBasedReader:
         if reminders and offers and not self._BUT.search(text) and self._YES.search(text):
             # "Haan" could mean the offer or the reminder. Ask, do not guess.
             return json.dumps({"intent": "unclear", "item": None})
+        # A visit they said yes to and are waiting to hear about (spec 014):
+        # with no offer open, a plain yes is about that.
+        said_yes = [n for n, label in enumerate(items, start=1) if label.startswith("your yes")]
+        if said_yes and not offers and self._YES.search(text) and not self._NO.search(text):
+            return json.dumps({"intent": "confirm", "item": said_yes[0]})
         if offers:
             item = offers[0] if len(offers) == 1 else None
             yes, no = bool(self._YES.search(text)), bool(self._NO.search(text))

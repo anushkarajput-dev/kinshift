@@ -20,6 +20,8 @@ BLANKS = {
     "arrived": "8:05 am",
     "left": "7:55 pm",
     "end": "8:00 pm",
+    # How long a family is given to answer (spec 014).
+    "minutes": "15",
 }
 EVERY = [(key, language) for key, versions in templates.TEMPLATES.items() for language in versions]
 

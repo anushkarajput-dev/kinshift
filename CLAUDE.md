@@ -392,6 +392,65 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   state is made by the product's own code with one guard taken away
   (`never_quiet`), so the step types and keys a rule reads are the ones the
   product writes: a rule that reads a name nothing writes passes for ever.
+- **A visit that waits for a family has been given to nobody** (spec 014,
+  `approvals.py`). Its status is `awaiting_family`, no caregiver is on its
+  row, its booking number has not gone up and it has no reminder or no-show
+  timer. The caregiver's offer is `kept`; kept counts as booked when the
+  agent looks for a clash (`clashes_with_kept_shift`). With the rule off
+  (every agency until its owner turns it on) nothing of this runs: the
+  check is the 300 plain and 300 care timelines, event for event.
+- **Silence is never a yes, and neither is anything but a short plain yes.**
+  A wait ends in exactly one way (`approvals._end`); one the family did not
+  settle in its time is a case for the owner. The decision at a yes is
+  seven lines with no database (`approvals.next_step`).
+- **A family's answer is read by code alone, and twice.** It counts only if
+  it was written after the question went (by message id) while the
+  question is the last thing we said to them; it is read before the lock
+  and again under it. Emergency, problem and complaint wording still win.
+- **"One question at a time for a family" is the database's.** The wait's
+  row is made before the question, with `ON CONFLICT (family_id) WHERE
+  state = 'asked' DO NOTHING`; the one that loses goes to the owner as
+  `already_asked` and asks nothing. Two yeses read at the same moment
+  cannot see each other, so code alone could not keep it.
+- **The line behind a kept visit is looked at in a job of its own**
+  (`approval_line`), each caregiver under their own lock and then the
+  visit's, in the order they said yes. The transaction that ended the wait
+  holds one person's lock and takes no second.
+- **A new state is taken to every old rule that lists states.** Rule I9,
+  from week 5, called a "yes, but" given during a wait a case about
+  something settled (found by the simulator, 28 Dec 2026, 11 of 300
+  agencies; the product was right). I3 and I9 are the two that list visit
+  states.
+- **A lock test waits on what `pg_locks` shows, never on a sleep**
+  (`queued` in `tests/test_approval_locks.py`). A sleep of 0.4 seconds
+  failed on unbroken code on a busy laptop, in the control run before the
+  breaks, where every later "noticed" in that file would have been false.
+- **A count the simulator has only ever given as nought is a path no run
+  has taken.** No simulated caregiver backed out of a kept visit until one
+  in twelve was made to (`sim_approvals.backs_out`). Reached once each in
+  300 agencies, so resting on their by-hand tests: the owner taking over a
+  family's chat during a wait, and a yes arriving while that chat is
+  already the owner's.
+- **No product code changes while a break run is going, and after one,
+  the control again.** A simulated habit added in the middle of spec 014's
+  break run (the caregiver who backs out) made one older test fail on
+  unbroken code, by its seed; with `-x` that test then "noticed" 44 breaks,
+  and 28 of them were noticed by nothing. One test's name on 44 lines is
+  how it was found. After changing what a simulated person does, run every
+  test file that turns the simulation on, not the ones that came to mind.
+- **A test of "this never happens by chance" picks the seed by which it
+  would.** Eleven simulated caregivers in twelve never back out, so "nobody
+  backs out with the habit off" passed with the guard taken away
+  (`backing_out(agency, True, simulated=False)` in
+  `tests/test_approval_found.py`).
+- **After changing what an API returns, `grep -rln` the tests for the
+  module, and run every file it names.** The `choices` key was run against
+  the rulebook's three files; a fourth (`test_approval_rule.py`) writes a
+  rule out key by key and failed in the whole run 37 minutes later.
+- **A second look under a lock is tested through the lock.** Hold it, start
+  the action, wait until `pg_locks` shows it waiting, change the state in
+  the holder, let go (`behind_the_visits_lock`). Five such looks in spec
+  014 could each be taken out without a test noticing.
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -572,6 +631,53 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   `timeOf`. GitHub's `timeOf` ends in `.toLowerCase()` (commit `9af92bf`,
   made outside this folder); committing the working file whole would undo
   that.
+- **Decided by the owner, 27 Dec 2026, for week 10:** a family approving a
+  replacement (spec 014, approved that day as written), then the roster sheet as a pasted CSV (spec 015, written
+  28 Dec 2026 and waiting for approval: no code until then). Telegram, voice notes and sign-in for owners all stay in the plan:
+  the numbers and Telegram in week 11, voice notes, sign-in, the write-up
+  and the video in week 12; if it slips, sign-in goes first, then voice
+  notes. Briefs for three screens (rules, applicants, care) were sent to the
+  other session that day; each screen is agreed with the owner there. The
+  rulebook is still not deployed. The plan is
+  `~/.claude/plans/week-2-yes-plan-wiggly-lark.md`.
+- **Week 10, first part, built 27 and 28 Dec 2026, committed 28 Dec, not
+  pushed or deployed (spec 014, approved 27 Dec 2026):** a family approves a
+  replacement. `approvals.py`, the tenth rule (`family_approval`, off or 5
+  to 60 minutes), migration 0015, the family's answer in
+  `care_family.family_move`, the owner's two actions (`owner.confirm_kept`,
+  `owner.let_go`) with their words in `web/src/lib/cases.ts`, simulated
+  families and a caregiver who backs out (`sim_approvals.py`), rules I37 to
+  I40, `run_simulation.py --approval`. No screen. Section 7 of the spec has
+  what changed while building; `docs/learn/week-10-debrief.md` has the
+  rest. **Deploy only when the owner asks:** it would be the rulebook's
+  first deploy too, and would run migrations 0014 and 0015 on the live
+  database for the first time. Check 453 is made after it.
+- **Checked 28 Dec 2026 (spec 014):** 3,288 tests (the last whole
+  run passed 3,287 and one test was mended after it; the 20 files that read
+  the rulebook or the approval code, 875 tests, pass since);
+  with the rule off the 300 plain and 300 care
+  timelines are the same event for event as before (97,129 and 206,719
+  events), quiet and beside `VACUUM`; 300 agencies with the rule on broke
+  no rule (991 visits kept, 987 families asked, 543 yes, 130 no, 374 waits
+  lapsed to the owner, 63 caregivers backed out); 300 with rules changing
+  broke none; one worker and the same seeds twice gave the same 118,620
+  events.
+- **Deliberate breaks, spec 014:** 168 made, 137 noticed, 31 not (each has
+  a test now in `tests/test_approval_found.py`, seen failing against its
+  break; on the last run all 168 are noticed). None was a fault in the
+  product. Five were a second look under a lock, four a job that runs
+  twice or late, four "which one", five a rule after a run that was never
+  the only thing wrong. The first run said 3, not 31 (the rule "No product
+  code changes while a break run is going", above).
+- **The break harness for spec 014 was in a scratch folder** and will not
+  outlive it. What is worth keeping is its shape: a list of `(name, file,
+  old text, new text)`, each asserted to match once, a fresh copy of
+  `src/kinshift` per break, `PYTHONPATH` on the copy's parent, `-x`, the
+  files that see the module first, a log of which test noticed, and a
+  control with no break before and after.
+- **"Held" means a chat the owner has taken over** (`gateway.held`, a
+  message's status). Spec 014 never says a visit is held: a visit waits for
+  the family and is kept for a caregiver. Keep the two words apart in code.
 - **Decided by the owner, 27 Dec 2026, for week 9:** week 8 is deployed only
   after a stop of the app no longer counts as time passing in a sandbox
   (spec 012, done); then the rulebook (spec 013): the owner's own rules for waves,
@@ -609,8 +715,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   `docker compose exec -T app python -` over SSH and print numbers only.
   The app's role cannot read `alembic_version`; ask
   `to_regclass('public.<table>')` for whether a migration has run.
-- **Week 9, second part, built and committed 27 Dec 2026, not pushed, not
-  deployed (spec 013, approved that day):** the rulebook. `rulebook.py`
+- **Week 9, second part, built, committed and pushed 27 Dec 2026
+  (`08e45a2`, CI green), not deployed (spec 013, approved that day):** the rulebook. `rulebook.py`
   (the rules as one checked value, the check, the history, the save), the
   shift monitor and the four care readers reading it, the front desk's
   stamped steps, a limit on offers to one caregiver (`ranking.over_limit`,
@@ -620,8 +726,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   force, `run_simulation.py --rules`. No screen: the brief for one is the
   last section of `docs/learn/week-9-second-half-debrief.md`, and is the
   other session's once the owner agrees it. Section 7 of the spec has what
-  changed while building, the migration first. **Push and deploy only when
-  the owner asks**; the deploy runs migration 0014 on the live
+  changed while building, the migration first. **Deploy only when the owner
+  asks** (asked on 27 Dec 2026, the owner said not yet); the deploy runs migration 0014 on the live
   database for the first time, and check 393 is made after it.
 - **Deliberate breaks, spec 013:** 119 made, 113 noticed, five not (each
   has a test now, seen failing against its break: the send job's count
@@ -644,9 +750,13 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   clashing changes were refused and none saved. In those runs 171 offers
   brought a caregiver exactly to the limit and the send job's second look
   withdrew none: that race has only ever been put in place by hand.
-- **The API does not say when a change of a rule takes effect** (the
-  spec's section 3.4 does). A screen that should say it gets the sentence
-  from the API first.
+- **A rule of hours comes with the hours it may be** (`rulebook.choices`,
+  the `choices` key of `GET /api/rules`, added 28 Dec 2026 for the rules
+  screen): each part's hours in order, with their words. The check and the
+  list read one table (`rulebook.HOUR_PARTS`). Every other rule has `null`.
+- **Each rule comes with when a change of it takes effect**
+  (`rulebook.TAKES_EFFECT`, the `takes_effect` key of `GET /api/rules`),
+  from the table in spec 013's section 3.4. A screen words none of it.
 - **An offer made before migration 0014 names no message and is never
   counted against a limit.** A limit set within a day of the deploy
   undercounts for that day.

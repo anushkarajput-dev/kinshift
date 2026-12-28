@@ -53,7 +53,9 @@ async def open_items(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) ->
             """
             SELECT o.id, o.shift_id, s.starts_at
             FROM offers o JOIN shifts s ON s.id = o.shift_id
-            WHERE o.caregiver_id = :p AND o.status = 'sent' AND s.status = 'searching'
+            WHERE o.caregiver_id = :p AND o.status = 'sent'
+              -- still open while a family is asked about someone else (spec 014)
+              AND s.status IN ('searching', 'awaiting_family')
             ORDER BY s.starts_at, o.id
             """
         ),
@@ -85,6 +87,29 @@ async def open_items(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) ->
                  f"{when(row.starts_at, zone)}")
         items.append(OpenItem("own_shift", row.id, None, label))
 
+    # A visit they said yes to and are waiting to hear about (spec 014): kept
+    # for them while the family is asked, or in line behind someone else. It
+    # is theirs to back out of, and it is not a question waiting for them, so
+    # it is listed with their own shifts and after them.
+    said_yes = await conn.execute(
+        text(
+            """
+            SELECT o.id, o.shift_id, o.status, s.starts_at
+            FROM offers o JOIN shifts s ON s.id = o.shift_id
+            WHERE o.caregiver_id = :p AND o.status IN ('kept', 'in_line')
+              AND s.status IN ('awaiting_family', 'searching') AND s.ends_at > tenant_now(:t)
+            ORDER BY s.starts_at, o.id
+            """
+        ),
+        {"p": person_id, "t": tenant_id},
+    )
+    for row in said_yes:
+        note = ("waiting for the family" if row.status == "kept"
+                else "in line behind someone else")
+        label = (f"your yes ({note}): {shift_type(row.starts_at, zone)} shift, "
+                 f"{when(row.starts_at, zone)}")
+        items.append(OpenItem("own_shift", row.shift_id, row.id, label))
+
     # A shift that was theirs until they went quiet or did not arrive. While it
     # is still being searched for, they can have it back; once someone else has
     # it, they are told so.
@@ -93,7 +118,7 @@ async def open_items(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) ->
             """
             SELECT id, starts_at, status FROM shifts
             WHERE cancelled_by = :p AND opened_because IN ('no_confirmation', 'no_show')
-              AND status IN ('searching', 'confirmed', 'checked_in')
+              AND status IN ('searching', 'awaiting_family', 'confirmed', 'checked_in')
               AND ends_at > tenant_now(:t)
             ORDER BY starts_at, id
             """
@@ -101,7 +126,8 @@ async def open_items(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) ->
         {"p": person_id, "t": tenant_id},
     )
     for row in taken_away:
-        note = "being covered" if row.status == "searching" else "now covered by someone else"
+        note = ("being covered" if row.status in ("searching", "awaiting_family")
+                else "now covered by someone else")
         label = (f"your earlier shift ({note}): {shift_type(row.starts_at, zone)} shift, "
                  f"{when(row.starts_at, zone)}")
         items.append(OpenItem("own_shift", row.id, None, label))

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from kinshift import (
     applications,
+    approvals,
     care_family,
     care_notes,
     care_reading,
@@ -34,6 +35,7 @@ from kinshift import (
     shift_monitor,
     sim,
     sim_applicants,
+    sim_approvals,
     sim_families,
     sim_owner,
     sim_reports,
@@ -151,7 +153,14 @@ def build(
                 family = True
                 if (care_model is not None and not simulated
                         and care_family.for_a_reader([message.body for message in messages])
-                        and not await gateway.held(conn, person_id)):
+                        and not await gateway.held(conn, person_id)
+                        # A plain yes or no to a question about a replacement
+                        # is decided by code alone (spec 014, R93).
+                        and care_family.answer_to(
+                            [message.body for message in messages],
+                            await approvals.question_for(
+                                conn, person_id,
+                                max(message.id for message in messages))) is None):
                     ask_about_family = True
                     weekly = await care_weekly.open_for(
                         conn, person_id, newest=max(message.id for message in messages))
@@ -405,6 +414,10 @@ def build(
         "visit_note": visit_note,
         "weekly_question": weekly_question,
         "weekly_close": weekly_close,
+        "approval_due": approval_due,
+        "approval_line": approval_line,
+        "sim_approval": sim_approvals.writes,
+        "sim_backs_out": sim_approvals.backs_out_now,
         "sim_report": sim_reports.act,
         "sim_care_owner": sim_reports.owner_acts,
         "sim_care_family": sim_reports.family_writes,
@@ -510,6 +523,19 @@ async def search_timer_failed(conn: AsyncConnection, job: Job) -> None:
 async def report_close(conn: AsyncConnection, job: Job) -> None:
     """A report's closing time (spec 010, section 3.2)."""
     await coordinator.close_report(conn, job.tenant_id, UUID(job.payload["report_id"]))
+
+
+async def approval_due(conn: AsyncConnection, job: Job) -> None:
+    """A family's time to answer about a replacement is up (spec 014,
+    section 3.5). The timer carries its wait's id and does nothing if that
+    wait has been answered, ended or handed to the owner since."""
+    await approvals.due(conn, job.tenant_id, UUID(job.payload["approval_id"]))
+
+
+async def approval_line(conn: AsyncConnection, job: Job) -> None:
+    """A wait ended with nobody confirmed and someone had said yes meanwhile:
+    the first in line is looked at, in a transaction of their own."""
+    await approvals.next_in_line(conn, job.tenant_id, UUID(job.payload["shift_id"]))
 
 
 async def weekly_question(conn: AsyncConnection, job: Job) -> None:

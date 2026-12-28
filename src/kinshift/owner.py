@@ -21,14 +21,22 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import applications, cases, enquiries, events, gateway, shift_monitor
+from kinshift import (
+    applications,
+    approvals,
+    cases,
+    enquiries,
+    events,
+    gateway,
+    shift_monitor,
+)
 from kinshift.cases import NotFound, Refused
 from kinshift.locks import lock_person
 
 __all__ = [
     "ACTIONS", "NotFound", "Refused", "accept", "allowed", "allowed_for_enquiry", "assign",
-    "close_enquiry", "close_unfilled", "done", "nothing_wrong", "search_again",
-    "spoke_to_family", "take_over", "turn_down", "write",
+    "close_enquiry", "close_unfilled", "confirm_kept", "done", "let_go", "nothing_wrong",
+    "search_again", "spoke_to_family", "take_over", "turn_down", "write",
 ]
 
 MESSAGE_MAX = 1000
@@ -38,7 +46,8 @@ ACTIONS = ("owner.search_again", "owner.assigned", "owner.closed_unfilled",
            "owner.accepted_condition", "owner.turned_down", "owner.took_over",
            "owner.handed_back", "owner.marked_done", "owner.closed_enquiry",
            "owner.shortlisted", "owner.closed_application", "owner.asked_to_check",
-           "owner.spoke_to_family", "owner.nothing_wrong")
+           "owner.spoke_to_family", "owner.nothing_wrong", "owner.confirmed_kept",
+           "owner.let_go")
 
 
 def allowed(kind: str, *, is_open: bool, shift_status: str | None, ended: bool,
@@ -61,6 +70,10 @@ def allowed(kind: str, *, is_open: bool, shift_status: str | None, ended: bool,
     if kind == "care":
         # Either closes the case, and the family's line then does not go.
         return ["spoke-to-family", "nothing-wrong"]
+    if kind == "approval":
+        # A visit kept for a caregiver whose family did not settle it (spec
+        # 014). After the visit's time she can only be let go.
+        return ["let-go"] if ended else ["confirm", "let-go"]
     return ["write" if held else "take-over", "done"]
 
 
@@ -114,6 +127,27 @@ async def turn_down(conn: AsyncConnection, tenant_id: UUID, case_id: UUID) -> No
     await shift_monitor.turn_down(conn, tenant_id, shift, case.person_id, case_id)
 
 
+# --- a visit kept for a caregiver (spec 014, section 3.5) -----------------------
+
+
+async def confirm_kept(conn: AsyncConnection, tenant_id: UUID, case_id: UUID) -> None:
+    """Confirm the caregiver the visit is kept for. The case's person is her:
+    the one order, the person, then the shift, then the case."""
+    case = await _case(conn, case_id, "approval")
+    await lock_person(conn, case.person_id)
+    shift = await shift_monitor.lock_shift(conn, case.shift_id)
+    await cases.must_be_open(conn, case_id)
+    await approvals.owner_confirms(conn, tenant_id, shift, case_id)
+
+
+async def let_go(conn: AsyncConnection, tenant_id: UUID, case_id: UUID) -> None:
+    case = await _case(conn, case_id, "approval")
+    await lock_person(conn, case.person_id)
+    shift = await shift_monitor.lock_shift(conn, case.shift_id)
+    await cases.must_be_open(conn, case_id)
+    await approvals.owner_lets_go(conn, tenant_id, shift, case_id)
+
+
 # --- chats ---------------------------------------------------------------------
 
 
@@ -159,6 +193,9 @@ async def take_over(conn: AsyncConnection, tenant_id: UUID, person_id: UUID) -> 
         reason="The owner took over this chat; the agent stays out of it",
         data={"person_id": str(person_id)},
     )
+    # A family being asked about a replacement will be read by nobody now:
+    # that wait is the owner's (spec 014, section 3.5).
+    await approvals.took_over(conn, tenant_id, person_id)
     return await cases.note_chat(
         conn, tenant_id, person_id, "The owner took over this chat",
         [row.body for row in sorted(unread, key=lambda row: row.id)],

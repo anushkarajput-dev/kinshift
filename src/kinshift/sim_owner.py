@@ -72,7 +72,19 @@ async def on_case_opened(conn: AsyncConnection, tenant_id: UUID, case_id: UUID, 
             delay_seconds=after,
         )
 
-    if kind == "uncovered_shift":
+    if kind == "approval":
+        # A visit kept for a caregiver whose family did not settle it (spec
+        # 014): confirm her or let her go, sometimes both at the same moment.
+        if pick < 0.40:
+            first, second = "confirm", "let-go"
+        elif pick < 0.70:
+            first, second = "let-go", "confirm"
+        else:
+            return  # this one the owner never gets to
+        await press(first, wait)
+        if twice:
+            await press(second, wait)
+    elif kind == "uncovered_shift":
         if pick < 0.30:
             first, second = "search-again", "assign"
         elif pick < 0.65:
@@ -179,6 +191,10 @@ async def act(conn: AsyncConnection, job: Job) -> None:
                 await owner.turn_down(conn, tenant_id, case_id)
             elif do == "done":
                 await owner.done(conn, tenant_id, case_id)
+            elif do == "confirm":
+                await owner.confirm_kept(conn, tenant_id, case_id)
+            elif do == "let-go":
+                await owner.let_go(conn, tenant_id, case_id)
             elif do == "take-over":
                 await owner.take_over(conn, tenant_id, person_id)
             elif do == "write":

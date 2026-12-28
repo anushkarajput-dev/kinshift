@@ -97,7 +97,7 @@ describe("a sentence that ends in a name", () => {
 
 describe("check 60: exactly the actions the API lists", () => {
   test("the rule in owner.py really was read", () => {
-    expect(actionsTheApiCanList()).toHaveLength(10);
+    expect(actionsTheApiCanList()).toHaveLength(12);
   });
 
   test.each(actionsTheApiCanList())("%s has words", (action) => {

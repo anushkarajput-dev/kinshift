@@ -56,12 +56,32 @@ async def test_check_383_the_rules_come_with_their_values_ranges_and_sentences(
     assert book["version"] == 0
     assert [rule["name"] for rule in book["rules"]] == list(rulebook.NAMES)
     for rule in book["rules"]:
-        assert set(rule) == {"name", "title", "value", "unchanged", "shown", "may_be", "does"}
+        assert set(rule) == {"name", "title", "value", "unchanged", "shown", "may_be", "does",
+                             "takes_effect", "choices"}
         assert rule["title"] == rulebook.TITLES[rule["name"]]
         assert rule["may_be"] == rulebook.MAY_BE[rule["name"]]
         assert rule["does"] == rulebook.DOES[rule["name"]]
+        # When a change takes effect is the API's sentence too: a page words
+        # nothing itself (spec 013, section 3.4).
+        assert rule["takes_effect"] == rulebook.TAKES_EFFECT[rule["name"]]
+        assert rule["takes_effect"].startswith("From the next ")
+        assert rule["takes_effect"].endswith(".")
         assert rule["value"] == rule["unchanged"], "nothing has been changed yet"
     named = by_name(book)
+    # An hour rule comes with the hours it may be, each with its words: a
+    # page formats no hour and knows no range (spec 013, section 7).
+    assert [name for name, rule in named.items() if rule["choices"] is not None] == [
+        "quiet_hours", "office_hours"]
+    assert named["quiet_hours"]["choices"]["from"] == [
+        {"value": 19, "words": "7 pm"}, {"value": 20, "words": "8 pm"},
+        {"value": 21, "words": "9 pm"}, {"value": 22, "words": "10 pm"},
+        {"value": 23, "words": "11 pm"}]
+    assert [hour["words"] for hour in named["quiet_hours"]["choices"]["until"]] == [
+        "4 am", "5 am", "6 am", "7 am", "8 am", "9 am"]
+    assert list(named["office_hours"]["choices"]) == ["opens", "closes"]
+    assert named["office_hours"]["choices"]["opens"][-1] == {"value": 12, "words": "12 pm"}
+    assert named["wave_wait"]["takes_effect"] == (
+        "From the next wave sent. A wait already running keeps its time.")
     assert (named["wave_sizes"]["value"], named["wave_sizes"]["shown"]) == (
         [3, 5, 10], "3, then 5, then 10")
     assert (named["wave_wait"]["value"], named["wave_wait"]["shown"]) == (10, "10 minutes")

@@ -27,9 +27,10 @@ web app in front of the first two: a landing page where you play the caregiver b
 sandbox screen that shows every step, an owner's console for what the agents
 cannot settle alone, and an enquiries screen. The recruiter and the care
 coordinator have an API and no screen yet. The owner's own rules (how many
-caregivers are asked at once, how long to wait, quiet hours, the rate card
-and a limit on offers to one caregiver) can be read and changed through an
-API, built on 27 Dec 2026 and not live yet; they have no screen either.
+caregivers are asked at once, how long to wait, quiet hours, the rate card,
+a limit on offers to one caregiver, and whether a client's family is asked
+before a replacement is confirmed) can be read and changed through an
+API, built on 27 and 28 Dec 2026 and not live yet; they have no screen either.
 
 - **Shift monitor.** When a caregiver cancels, does not answer the reminder, or
   does not turn up, it ranks replacements, asks them in waves, confirms exactly
@@ -83,11 +84,11 @@ API, built on 27 Dec 2026 and not live yet; they have no screen either.
   model as well as by code, and where the two disagree the reading that
   sends more to a person wins. That setting stays empty until a model has
   beaten the word lists on two scored sets, and none has been scored yet.
-- **The owner's rules.** Nine things the agents do are the agency's own to
+- **The owner's rules.** Ten things the agents do are the agency's own to
   set: the size of each wave, the wait between waves, how long a search may
   take (and how long after a no-show), the quiet hours, a limit on offers to
-  one caregiver in any 24 hours, the rate card, the office hours and the
-  areas served. A change is checked by code against each rule's range and
+  one caregiver in any 24 hours, the rate card, the office hours, the
+  areas served, and whether a family approves a replacement. A change is checked by code against each rule's range and
   against the other rules, and is refused whole, in a sentence, if any part
   is wrong. It is saved with a version number, so two people changing the
   rules at once cannot overwrite each other unseen, and as one step on the
@@ -96,9 +97,20 @@ API, built on 27 Dec 2026 and not live yet; they have no screen either.
   and a callback already booked all stand. An agency that has changed
   nothing behaves exactly as before, which is checked by comparing 600
   simulated agencies step for step. No model reads or writes a rule.
+- **A family approves a replacement.** Off unless the owner turns it on.
+  With it on, the first caregiver to say yes is not confirmed: the visit is
+  kept for them, and the client's family is asked one question with a time
+  to answer in (5 to 60 minutes). A plain yes confirms; a plain no lets the
+  caregiver go and the search carries on with whoever said yes next. If the
+  family says nothing, or writes anything else, the agent confirms nobody:
+  the owner gets a case and confirms the caregiver or lets them go. A
+  family is not asked at night, when the visit starts too soon, when nobody
+  arrived and they are already waiting, or when the owner holds their chat;
+  each time the timeline says why. Yes and no are read by code, never by a
+  model.
 
 All four are tested by running whole simulated agencies, with simulated
-caregivers, families, applicants and an owner, and checking thirty-five rules
+caregivers, families, applicants and an owner, and checking thirty-nine rules
 that must never break
 ([shift results](docs/results/simulation.md),
 [front desk results](docs/results/front-desk.md),
@@ -205,6 +217,7 @@ Five rules shape the code.
 | `src/kinshift/events.py` | The event log behind the timeline |
 | `src/kinshift/seed.py`, `sandbox.py` | The demo agency (invented people only) and each visitor's private copy |
 | `src/kinshift/shift_monitor.py` | The shift monitor: refill, reminders, check-in, no-show |
+| `src/kinshift/approvals.py` | A family approves a replacement: what a yes leads to with the owner's rule on (a function with no database in it), keeping a visit for a caregiver, the family's yes and no, silence, the line of others who said yes, and every way a wait ends |
 | `src/kinshift/cases.py`, `owner.py`, `console.py` | Cases (one thing waiting for the owner), what the owner may do about each, and what the console reads |
 | `src/kinshift/front_desk.py`, `enquiries.py` | The front desk: what to do next with an enquiry (a function with no database in it), and saving it |
 | `src/kinshift/recruiter.py`, `applications.py` | The recruiter: what to ask an applicant next (again a function with no database in it), taking identity numbers out of their messages, and saving each answer with its messages |
@@ -220,7 +233,7 @@ Five rules shape the code.
 | `src/kinshift/spend.py` | The caps on model calls, and a row for what each call cost (never its text) |
 | `src/kinshift/scoring.py` | Scores a reader and a writer on the two sets of written messages |
 | `src/kinshift/locks.py` | The one order locks are taken in: the person, then the shift, then the case |
-| `src/kinshift/sim.py`, `sim_families.py`, `sim_applicants.py`, `sim_reports.py`, `sim_owner.py`, `simulator.py` | Simulated caregivers, families, applicants and a simulated owner, the reports and family messages they write, and the runner that plays out whole agencies and checks the rules |
+| `src/kinshift/sim.py`, `sim_families.py`, `sim_applicants.py`, `sim_reports.py`, `sim_approvals.py`, `sim_owner.py`, `simulator.py` | Simulated caregivers, families, applicants and a simulated owner, the reports and family messages they write, and the runner that plays out whole agencies and checks the rules |
 | `src/kinshift/api/` | The HTTP API; it also serves the built web app |
 | `web/` | The web app: Next.js built to static files, which the API serves |
 | `migrations/` | The schema, including the row-level security policies |
@@ -364,10 +377,11 @@ debrief in `docs/learn/` that explains every decision.
 
 ## Not built yet
 
-A screen for the recruiter, one for care cases, notes and weekly answers
-and one for the owner's rules, a family approving a replacement before it
-is confirmed, voice notes, Telegram, the Google Sheet import, and sign-in
-for owners. The owner's rules are not on the live site yet. A model has read the care coordinator's two sets and worded twelve
+A screen for the recruiter, one for care cases, notes and weekly answers,
+one for the owner's rules and one for a visit that waits for a family,
+voice notes, Telegram, the roster sheet import, and sign-in
+for owners. The owner's rules, and a family approving a replacement, are
+not on the live site yet. A model has read the care coordinator's two sets and worded twelve
 notes, once, on the laptop (27 Dec 2026); in the product the word lists
 still read and the fixed note goes. The front desk's model
 has run
