@@ -3,7 +3,7 @@
 // Now a segmented control: the raised tab is the screen you are on.
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { Screens } from "./AppBar";
+import { AppBar, Screens } from "./AppBar";
 
 const tag = (markup: string, pattern: RegExp) => pattern.exec(markup)?.[0] ?? "";
 
@@ -28,4 +28,18 @@ test("the five screens are named in one order everywhere", () => {
     renderToStaticMarkup(<Screens on={on} />).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
   expect(names("sandbox")).toEqual(["Sandbox", "Console", "Enquiries", "Applicants", "Care"]);
   for (const on of ALL) expect(names(on)).toEqual(names("sandbox"));
+});
+
+// The rules belong to the agency, not to the day's work: they are reached from
+// beside its name, and with them open no tab is raised.
+test("the rules are beside the agency's name, and marked only when open", () => {
+  const me = { tenant_id: "t", agency: "Demo Home Care", now: "2026-01-07T14:44:00+00:00", speed: 60, expires_at: null } as never;
+  const away = renderToStaticMarkup(<AppBar on="care" me={me} now={null} />);
+  expect(away).toMatch(/<a[^>]*href="\/rules"/);
+  expect(away.split('aria-current="page"')).toHaveLength(2);
+  const here = renderToStaticMarkup(<AppBar on="rules" me={me} now={null} />);
+  expect(here).not.toContain('href="/rules"');
+  expect(here.split('aria-current="page"')).toHaveLength(2);
+  expect(here.split("bg-thumb")).toHaveLength(2);
+  expect(here).toMatch(/aria-current="page"[^>]*>.*Rules/);
 });

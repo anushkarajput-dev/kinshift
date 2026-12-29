@@ -751,6 +751,12 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   the edge of a limit or a day. The one that mattered: a number that stops
   being a family's between the look and the save was not in the
   fingerprint.
+- **The rules screen (`/rules`) was committed from this session on
+  29 Dec 2026, at the owner's word,** with the other session's other
+  uncommitted web files and `DESIGN.md`: the web app's 626 unit tests,
+  lint and the type check passed first; the build and the browser tests
+  were not run here. It is the other session's work and stays its to
+  change. Not pushed.
 - **Checked 29 Dec 2026 (spec 015):** 3,616 tests pass in one whole run
   (35 minutes), `ruff check .` is clean and the web app's 626 unit tests
   pass. The roster's own sheet saved again at noon: the 300 plain

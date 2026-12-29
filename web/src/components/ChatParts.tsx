@@ -29,9 +29,7 @@ export function ChatHead({ label, people, chosen, onPick, nobody, children }: He
         <span className="text-xs text-muted">{label}</span>
         <span aria-hidden="true" className="flex items-center gap-1 text-base font-semibold">
           {name}
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
-          </svg>
+          <DownArrow />
         </span>
         <select
           value={chosen}
@@ -110,5 +108,14 @@ export function Composer({ label, value, onChange, onSend, sending, disabled = f
         </svg>
       </button>
     </form>
+  );
+}
+
+/** The small arrow beside words that can be changed. */
+export function DownArrow() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
+    </svg>
   );
 }

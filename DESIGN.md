@@ -23,6 +23,8 @@ over any tool's or skill's defaults.
   Applicants (28 Dec): show what each person said, in their own words, so the
   owner can decide; never suggest a decision. Care (28 Dec): show what was
   said after a visit and what the family was told; settle nothing here.
+  Rules (28 Dec): show how each rule stands, and change one without having to
+  remember what it may be or when it counts.
 - **References.** `references/*.png` (not in git). Take layout, spacing and
   type discipline; never copy identity, copy or logos.
 
@@ -175,6 +177,9 @@ movement meant.
   13. (24 Dec) The day strip slides towards now at the agency's speed, an hour
       a minute. When a shift's hour comes, its rings cross the line and join
       the ones under way.
+  14. (28 Dec) On the rules screen, a ring arrives for each caregiver a wave
+      will ask, as the number is typed, and the waves on the search's line
+      slide to where the typed wait puts them.
 - **Rows that were already there never animate in.** A list animates arrivals
   only after its first load has settled (`useSettled`). `data-live=""` is
   never typed onto a list: a test in `tokens.test.ts` checks. (Opening the
@@ -292,7 +297,9 @@ movement meant.
   name each other in one segmented control, in that order (23 Dec; five since
   28 Dec, when "Owner’s console" became "Console" so that all five fit a
   phone). The screen you are on is the raised tab. There is no second marker.
-  44px tall on a phone.
+  44px tall on a phone. **Rules is not a tab** (28 Dec): it belongs to the
+  agency and not to the day's work, so it is beside the agency's name. Open,
+  it is raised like a tab, and no tab is.
 - **Enquiry rows.** An enquiry in a list is one button the full width of its
   list, built like a case row: its stage (a word with a small square marker),
   how long ago, the family, and what is known so far in one line. A closed
@@ -342,6 +349,27 @@ movement meant.
   can be pressed but the link to its case on the console. The right column is
   the weekly questions, not a chat. The filled button is the demo button, and
   only while no visit is open.
+- **The rules screen words nothing about a rule (28 Dec).** What it does, what
+  it may be, how it reads, when a change takes effect and every refusal are
+  the API's sentences. Nothing typed is judged by the page: it is sent, and
+  the answer is shown under the field. A number field is plain text with the
+  phone's number keys, because a number input drops what it cannot read, and
+  what was typed must stay. A rule this page has no form for is shown, and
+  says it cannot be changed here.
+- **One rule is saved at a time (28 Dec),** and the filled button is Save. A
+  change not saved is kept while another rule is looked at, and its row says
+  "Not saved". If the rules were changed somewhere else first, the page shows
+  the rule as it is now above what was typed, and does not choose between
+  them.
+- **"None" is a choice, never a blank (28 Dec).** No limit, or no line on the
+  rate card, is picked or pressed. A field left empty is refused.
+- **On a phone a thing that is changed opens as a sheet (28 Dec),** over the
+  list it came from, on the page's own background. It opens on Close and not
+  on a field, so the keyboard does not cover it; closing it goes back to its
+  row and loses nothing. A thing that is only read opens in the page.
+- **A picture of numbers follows what is typed as soon as it can be drawn
+  (28 Dec),** and until then shows what is saved. It is hidden beside a
+  refusal, where it would argue with the sentence.
 - **A page never says when something will happen unless that is certain
   (28 Dec).** "The family is told at 5:13 am" was wrong: quiet hours move it.
   Say what has happened.
@@ -593,6 +621,23 @@ movement meant.
   Kinshift asks its caregiver how it went, and the answers appear here. No
   family has been asked yet. Once a week, each client’s family is asked how
   the care has been.
+- **Rules, headings:** Rules. Finding a caregiver. The front desk. Changes. On
+  the right of a row: Changed, or Not saved.
+- **Rules, a form:** First wave to Fifth wave. Add a wave. Take the last one
+  off. From, Until, Opens, Closes. No limit / A limit, Offers. Off / On, Time
+  to answer. The rate card's own names for its lines, ₹ and a day beside the
+  field. Take this line off, No line, Add this line.
+- **Rules, the buttons:** Save this rule (Saving…, then Saved until something
+  is typed). Put back the original (Putting it back…), only on a changed rule.
+- **Rules, under the form:** Takes effect, then the API's sentence. How a
+  search runs: The first wave is asked. Nobody said yes: it goes to you.
+- **Rules, changed somewhere else first:** the API's sentence, then: The rule
+  now: {how it reads}. What you typed is still below.
+- **Rules, a rule with no form here:** This rule cannot be changed on this page.
+- **Rules, the history:** {day and time}, then for each rule: Was: {before}.
+  Now: {after}. Empty: No rule has been changed yet. Each change is kept here
+  with what it was before.
+- **Rules, under the page:** as on enquiries.
 - No statistics, testimonials or logos appear anywhere. The simulation
   numbers stay in the repository until there is a results page.
 

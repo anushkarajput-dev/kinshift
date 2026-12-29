@@ -60,7 +60,8 @@ describe("a scrolling box keeps what is inside it", () => {
   });
 
   test.each(scrollers)("$path: a scrolling box is positioned", ({ classes }) => {
-    expect(classes).toContain("relative");
+    // A sheet is `fixed`, which holds what is inside it just as well.
+    expect(classes.some((name) => name === "relative" || name === "fixed")).toBe(true);
   });
 });
 

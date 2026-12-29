@@ -50,6 +50,36 @@ export function ChoiceDialog({ open, onOpenChange, title, description, children 
   );
 }
 
+/** Something opened from a list on a phone, over the list it came from. It is
+ *  as much of the page as a column is on a desk, so it has the page's own
+ *  background and scrolls. "Close" comes first for a keyboard: starting in a
+ *  field would open the phone's own keyboard over half of it. */
+export function Sheet({ open, onOpenChange, title, description, children }: Shared & { children: ReactNode }) {
+  const focus = useFocusBack();
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={SCRIM} />
+        <Dialog.Content
+          className="sheet fixed z-20 mx-auto flex max-h-11/12 max-w-2xl flex-col gap-6 overflow-y-auto overscroll-contain bg-background px-4 pt-4 pb-8 text-sm shadow-lift sm:p-6"
+          {...focus}
+        >
+          <header className="flex flex-col gap-1">
+            <div className="flex items-start justify-between gap-4">
+              <Dialog.Title className="title pt-1 text-3xl leading-tight">{title}</Dialog.Title>
+              <Dialog.Close asChild>
+                <Button kind="quiet">Close</Button>
+              </Dialog.Close>
+            </div>
+            <Dialog.Description className="text-base">{description}</Dialog.Description>
+          </header>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 /** A dialog before something that cannot be taken back. It opens with the way
  *  out focused, and a click beside it does nothing. */
 export function ConfirmDialog({

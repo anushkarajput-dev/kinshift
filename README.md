@@ -399,10 +399,10 @@ debrief in `docs/learn/` that explains every decision.
 
 ## Not built yet
 
-A screen for the recruiter, one for care cases, notes and weekly answers,
-one for the owner's rules, one for a visit that waits for a family and one
-for the roster sheet, voice notes, Telegram, and sign-in
-for owners. The owner's rules, a family approving a replacement and the
+A screen for a visit that waits for a family and one for the roster
+sheet, voice notes, Telegram, and sign-in
+for owners. The screens for applicants, for care after a visit and for
+the rules (`/rules`) are built and are not on the live site yet. The owner's rules, a family approving a replacement and the
 roster sheet are not on the live site yet. The roster sheet takes pasted
 text only: no Excel file and no live Google Sheet. A model has read the care coordinator's two sets and worded twelve
 notes, once, on the laptop (27 Dec 2026); in the product the word lists
@@ -414,7 +414,7 @@ replies, are still to do. No model has marked an applicant's answers or read
 an applicant's facts yet, and nobody but the set's writers has marked the
 practice interviews: both are waiting, and the results file says so. The live site uses keyword matching and says so.
 The console, the front desk and the recruiter went live on 25 Dec 2026, and
-the care coordinator on 27 Dec 2026; the recruiter and the care coordinator
-have no screen yet, only an API. How it is hosted is in
+the care coordinator on 27 Dec 2026; on the live site the recruiter and the care
+coordinator have no screen yet, only an API. How it is hosted is in
 [docs/deploy.md](docs/deploy.md). Limits on visitors are kept in memory, so
 they hold only while the app runs as one process.

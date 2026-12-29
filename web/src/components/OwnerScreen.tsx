@@ -2,11 +2,11 @@
 
 import type { ReactNode } from "react";
 import type { Me } from "@/lib/api";
-import { AppBar, type Screen } from "./AppBar";
+import { AppBar, type Place } from "./AppBar";
 import { Rows } from "./Panel";
 
 type Props = {
-  on: Screen;
+  on: Place;
   me: Me | null;
   now: string | null;
   /** The page's own name, for a screen reader. */
@@ -17,6 +17,7 @@ type Props = {
   over: ReactNode;
   /** The name of the middle column, for a screen reader: "Case". */
   detailName: string;
+  /** null on a phone where the thing itself opens in a sheet instead. */
   detail: ReactNode;
   /** The right column: the chat, or on the care screen the weekly questions. */
   chat: ReactNode;
@@ -38,7 +39,7 @@ export function OwnerScreen({ on, me, now, name, waiting, over, detailName, deta
           <div className="order-1 flex flex-col gap-6 px-4 py-6 sm:px-6 lg:p-0">{waiting}</div>
           <div className="order-4 flex flex-col gap-8 border-t border-border px-4 py-6 sm:px-6 lg:grow lg:border-t-0 lg:p-0">{over}</div>
         </div>
-        <div className="relative order-2 min-h-0 min-w-0 border-t border-border px-4 py-6 sm:px-6 lg:overflow-y-auto lg:overscroll-contain lg:border-t-0 lg:px-8 lg:py-8">
+        <div data-empty={detail === null ? "" : undefined} className="relative order-2 min-h-0 min-w-0 max-lg:data-empty:hidden border-t border-border px-4 py-6 sm:px-6 lg:overflow-y-auto lg:overscroll-contain lg:border-t-0 lg:px-8 lg:py-8">
           <section>
             <h2 className="sr-only">{detailName}</h2>
             {detail}

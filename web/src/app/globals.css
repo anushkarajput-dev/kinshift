@@ -259,6 +259,53 @@ h4 {
   }
 }
 
+/* On the rules screen: a ring for each caregiver a wave asks arrives as the
+   number is typed, and the waves on a search's line slide to where the typed
+   wait puts them. */
+[data-live] > .ring-arrives {
+  transition: scale var(--move) var(--spring);
+
+  @starting-style {
+    scale: 0;
+  }
+}
+
+.slides {
+  transition: left var(--move) var(--glide);
+}
+
+/* A switch, as in a phone's settings: a native checkbox with a knob. */
+.switch {
+  position: relative;
+  width: 3.25rem;
+  height: 2rem;
+  flex: none;
+  border-radius: 9999px;
+  appearance: none;
+  background: var(--avatar);
+  cursor: pointer;
+  transition: background-color var(--small) ease-out;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 1.75rem;
+  border-radius: 9999px;
+  background: var(--knob);
+  box-shadow: var(--shadow-thumb);
+  transition: translate var(--small) var(--glide);
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  translate: 1.25rem 0;
+}
+
 /* ------------------------------------------------------------- the rings */
 .pair {
   --ring: var(--accent);

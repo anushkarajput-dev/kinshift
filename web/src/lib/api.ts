@@ -182,13 +182,41 @@ export type Me = {
   applicant_notice?: string;
 } & Reading;
 
+/** One of the owner's rules (spec 013). Every sentence about it is the API's. */
+export type RuleValue = number | null | number[] | Record<string, number | boolean | null>;
+export type Rule = {
+  name: string;
+  title: string;
+  value: RuleValue;
+  /** The value it had before anybody changed it. */
+  unchanged: RuleValue;
+  /** The value as a person reads it: "3, then 5, then 10". */
+  shown: string;
+  may_be: string;
+  does: string;
+  takes_effect: string;
+  /** For a rule that is an hour: every hour each part of it may be, in words. */
+  choices?: Record<string, { value: number; words: string }[]> | null;
+};
+export type RuleBook = { version: number; rules: Rule[] };
+export type RuleChange = {
+  version: number;
+  at: string;
+  reason: string;
+  changes: Record<string, { old: RuleValue; new: RuleValue; was: string; now: string }>;
+};
+
 /** A refusal from the API, in words meant for the visitor. */
 export class ApiError extends Error {
+  /** The same words, one sentence for each thing that was wrong. */
+  problems: string[];
   constructor(
     public status: number,
-    message: string,
+    words: string | string[],
   ) {
-    super(message);
+    const problems = typeof words === "string" ? [words] : words;
+    super(problems.join(" "));
+    this.problems = problems;
   }
 }
 
@@ -203,19 +231,24 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null);
     // The API writes its refusals (4xx) for the visitor. A failure on its own
     // side (5xx) carries nothing worth showing.
-    const refusal = response.status < 500 && typeof body?.detail === "string";
-    const detail = refusal ? (body.detail as string) : null;
-    throw new ApiError(response.status, detail ?? "Something went wrong on our side. Try again.");
+    // It gives one sentence, or a list of them. A list of anything else is
+    // the framework's and was not written for a person.
+    const detail: unknown = response.status < 500 ? body?.detail : null;
+    const written = typeof detail === "string" || (Array.isArray(detail) && detail.length > 0 && detail.every((one) => typeof one === "string"));
+    throw new ApiError(response.status, written ? (detail as string | string[]) : "Something went wrong on our side. Try again.");
   }
   return response.json() as Promise<T>;
 }
 
-const post = <T>(path: string, body?: unknown) =>
+const send = (method: "POST" | "PUT") => <T>(path: string, body?: unknown) =>
   call<T>(path, {
-    method: "POST",
+    method,
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
+
+const post = send("POST");
+const put = send("PUT");
 
 export const api = {
   startSandbox: () => post<{ tenant_id: string }>("/api/sandbox"),
@@ -263,6 +296,10 @@ export const api = {
   weeklyQuestions: () => call<Weekly[]>("/api/weekly-questions"),
   demoCareProblem: () => post<{ shift_id: string; caregiver: string }>("/api/demo/care-problem"),
   demoWeeklyQuestion: () => post<Weekly>("/api/demo/weekly-question"),
+  // The owner's rules (spec 013). A change names the version it was made from.
+  rules: () => call<RuleBook>("/api/rules"),
+  rulesHistory: () => call<RuleChange[]>("/api/rules/history"),
+  changeRules: (version: number, rules: Record<string, unknown>) => put<RuleBook>("/api/rules", { version, rules }),
   /** `clientMessageId` is made up once per message, so a retry is saved once. */
   write: (personId: string, text: string, clientMessageId: string) =>
     post<{ duplicate: boolean }>(`/api/chats/${personId}/messages`, { text, client_message_id: clientMessageId }),

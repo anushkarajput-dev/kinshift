@@ -1,5 +1,5 @@
 // Made-up cases for the unit tests. Nobody here is real.
-import type { ApplicationInFull, Case, Enquiry, Quote, ReportInFull, Weekly } from "./api";
+import type { ApplicationInFull, Case, Enquiry, Quote, ReportInFull, Rule, RuleBook, RuleChange, Weekly } from "./api";
 
 export const SHIFT = {
   id: "s1", client: "Mr. Rao", area: "Indiranagar", starts_at: "2026-01-05T14:30:00+00:00",
@@ -116,3 +116,29 @@ export function aWeek(state: string, how: string, extra: Partial<Weekly> = {}): 
     said: [], case_id: null, ...extra,
   };
 }
+
+const HOURS_FROM = [["7 pm", 19], ["8 pm", 20], ["9 pm", 21], ["10 pm", 22], ["11 pm", 23]] as const;
+const HOURS_UNTIL = [["4 am", 4], ["5 am", 5], ["6 am", 6], ["7 am", 7]] as const;
+const hours = (list: readonly (readonly [string, number])[]) => list.map(([words, value]) => ({ value, words }));
+
+const RULES: Rule[] = [
+  { name: "wave_sizes", title: "Wave sizes", value: [4, 6, 10], unchanged: [3, 5, 10], shown: "4, then 6, then 10", may_be: "one to five waves, each of 1 to 20 caregivers", does: "How many caregivers are asked in the first wave of a search, the second, and so on.", takes_effect: "From the next wave sent. A wave already sent stands." },
+  { name: "wave_wait", title: "Wait between waves", value: 10, unchanged: 10, shown: "10 minutes", may_be: "a whole number of minutes from 2 to 60", does: "How long a wave is given to answer before the next one is asked.", takes_effect: "From the next wave sent. A wait already running keeps its time." },
+  { name: "search_time", title: "Search time", value: 45, unchanged: 45, shown: "45 minutes", may_be: "a whole number of minutes from 10 to 240", does: "How long a search runs before the shift goes to the owner.", takes_effect: "From the next search started. A search under way keeps its deadline." },
+  { name: "no_show_search_time", title: "Search time after a no-show", value: 30, unchanged: 30, shown: "30 minutes", may_be: "a whole number of minutes from 10 to 120", does: "How long a search runs when the caregiver did not arrive.", takes_effect: "From the next search started after a no-show. A search under way keeps its deadline." },
+  { name: "quiet_hours", title: "Quiet hours", value: { from: 21, until: 6 }, unchanged: { from: 22, until: 6 }, shown: "9 pm to 6 am", may_be: "from 7 pm to 11 pm, until 4 am to 9 am, on the hour", does: "When a family is not written to, and a caregiver is asked only if they agreed to night-time offers.", takes_effect: "From the next decision. A note or a family's line already moved to the morning keeps its time.", choices: { from: hours(HOURS_FROM), until: hours(HOURS_UNTIL) } },
+  { name: "offer_limit", title: "Offers to one caregiver", value: null, unchanged: null, shown: "No limit", may_be: "no limit, or 1 to 20 offers in any 24 hours", does: "The most offers one caregiver is sent in any 24 hours.", takes_effect: "From the next wave chosen. Offers already sent stand, and count." },
+  { name: "rate_card", title: "Rate card", value: { day: 900, night: 1100, full: null }, unchanged: { day: 900, night: 1000, full: 1700 }, shown: "Day, 12 hours: ₹900 a day; Night, 12 hours: ₹1,100 a day", may_be: "for day, night and 24-hour care, no line or a whole number of rupees from 100 to 20,000 a day", does: "What the front desk tells a family that care costs.", takes_effect: "From the next price told. A family already told a price keeps it." },
+  { name: "office_hours", title: "Office hours", value: { opens: 9, closes: 19 }, unchanged: { opens: 9, closes: 19 }, shown: "9 am to 7 pm", may_be: "opens from 6 am to 12 pm, closes from 1 pm to 10 pm, on the hour", does: "When the front desk offers a callback.", takes_effect: "From the next callback times offered. A callback already booked stands." },
+  { name: "areas", title: "Areas served", value: { "Sector 14": true, "DLF Phase 2": false }, unchanged: { "Sector 14": true, "DLF Phase 2": true }, shown: "Sector 14", may_be: "each of the agency's own areas on or off, with at least one on", does: "Which of the agency's areas the front desk says yes to.", takes_effect: "From the next enquiry read." },
+  { name: "family_approval", title: "A family approves a replacement", value: null, unchanged: null, shown: "Off", may_be: "off, or the family is given 5 to 60 minutes to answer", does: "Whether a client's family is asked before a replacement the agent found is confirmed, and how long the family is given to answer.", takes_effect: "From the next caregiver who says yes. A family already asked keeps its time." },
+];
+
+/** An agency's made-up rules at version 3, in the API's own shape and words. */
+export const aBook = (version = 3): RuleBook => ({ version, rules: RULES });
+export const aRule = (name: string, extra: Partial<Rule> = {}): Rule => ({ ...RULES.find((rule) => rule.name === name)!, ...extra });
+
+export const aRuleChange = (extra: Partial<RuleChange> = {}): RuleChange => ({
+  version: 3, at: "2026-01-07T14:42:00+00:00", reason: "The owner changed quiet hours",
+  changes: { quiet_hours: { old: { from: 22, until: 6 }, new: { from: 21, until: 6 }, was: "10 pm to 6 am", now: "9 pm to 6 am" } }, ...extra,
+});
