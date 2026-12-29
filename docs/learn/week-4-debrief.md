@@ -11,8 +11,8 @@ Read this with `docs/specs/003-web-app-and-deployment.md`, `DESIGN.md` and
 | Landing page: a live chat inside a drawn phone | Built, checked in a browser |
 | Sandbox screen: board, timeline, chat, two demo buttons | Built, checked in a browser |
 | API changes for strangers: limits, reuse, health, stream lifetime | Built test-first |
-| Container image | Builds; runs on the live machine |
-| CI workflow | Green on its first run on GitHub (19 Dec): all four jobs |
+| Container image | Built and published by CI; the live machine runs that image |
+| CI workflow | Green on GitHub: four checks, then a job that publishes the image from `main` |
 | Deployment | **Live since 22 Dec 2026** at https://kinshift.indiasouthcentral.cloudapp.azure.com, on Azure (section 5.10) |
 | The 60-second target | **9.4 seconds** from opening the page to a confirmed replacement and the family told, measured at the public link with an instant tap. A person reading the offer adds their own reading time |
 
@@ -288,15 +288,20 @@ of invented data, one firewall rule is proportionate.
   check what happened, not how it reads. Found by looking at a screenshot of
   the live site; fixed test-first, with a test that renders every message in
   every language with such a name.
+- **The first two starts used an image built on the laptop** and copied to the
+  machine, because the route through CI needed a push. After the push, CI
+  published the image, `scripts/deploy.sh` pulled it, and the five browser
+  tests passed against the live site again (9.7 seconds, load to confirmed).
+  The image the machine runs was checked to be the one CI published.
 - **I locked myself out.** Checking the live site used five sandboxes in ten
   minutes, so the sixth was refused, by the limit working as designed. The
   last by-hand check had to wait.
 
 ## 7. Honest weaknesses
 
-1. The route "CI publishes the image, the machine pulls it" is written but has
-   not run yet. The first deploy copied an image built on the laptop straight
-   to the machine.
+1. A deploy is still a person running a script. CI publishes the image, but
+   nothing deploys it automatically, and a deploy is a few seconds of "502"
+   while the app restarts (seen on the first scripted deploy).
 2. Local browser tests are unreliable until the Chrome problem is fixed: any
    run over 30 seconds dies.
 3. No model has read a message. The landing page says so in plain words.
@@ -371,10 +376,8 @@ of invented data, one firewall rule is proportionate.
 
 ## 10. What comes next
 
-1. Push, let CI publish the image, and deploy from it with `scripts/deploy.sh`,
-   so the laptop-built image is replaced by the one CI made.
-2. Look at the Azure cost view after a day or two.
-3. Fix local browser tests by installing the test tool's own browser.
-4. Week 5: the owner's console for escalations and conditional yeses; fix the
+1. Look at the Azure cost view after a day or two.
+2. Fix local browser tests by installing the test tool's own browser.
+3. Week 5: the owner's console for escalations and conditional yeses; fix the
    "fillable" measure; re-ask people whose offers were withdrawn.
-5. Still open from week 2: a first live model call, with a personal key.
+4. Still open from week 2: a first live model call, with a personal key.
