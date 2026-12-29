@@ -40,6 +40,7 @@ from kinshift import (
     sim_owner,
     sim_reports,
     sim_rules,
+    sim_sheet,
     spend,
     tenants,
 )
@@ -439,6 +440,7 @@ def build(
         "read_conversation": read_conversation,
         "send_message": send_message,
         applications.MARKING: mark_application,
+        sim_sheet.KIND: sim_sheet.act,
     }
     return plain, staged, on_failure
 

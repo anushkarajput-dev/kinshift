@@ -7,6 +7,7 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -14,7 +15,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -30,6 +31,7 @@ from kinshift import (
     owner,
     rulebook,
     sandbox,
+    sheet,
     shift_monitor,
     sim_families,
     spend,
@@ -83,6 +85,17 @@ class RulesChange(BaseModel):
     # Which rules, and their new values. What each may be is the rulebook's to
     # say, in a sentence (`rulebook.check`), so nothing is judged here.
     rules: Any
+
+
+class Sheet(BaseModel):
+    # A roster as text. What it may hold is the sheet's to say, in a sentence
+    # (`sheet.read`); this length only stops a body nobody could have pasted.
+    text: StrictStr = Field(max_length=2 * sheet.MAX_CHARS)
+
+
+class SheetToSave(Sheet):
+    # The fingerprint of the plan the owner was shown.
+    fingerprint: StrictStr = Field(max_length=64)
 
 
 def create_app(
@@ -516,6 +529,47 @@ def create_app(
     async def rules_history(tenant_id: Tenant) -> list[dict]:
         async with db.transaction(tenant_id) as conn:
             return await rulebook.history(conn, tenant_id)
+
+    # --- the roster sheet (spec 015) --------------------------------------------
+    #
+    # Looking saves nothing and is no action. A save is one owner action,
+    # whatever it adds, and each person it saves gets a transaction of their
+    # own (`sheet.save`), so no request holds more than one person's lock.
+
+    def as_sheet(words: str, name: str) -> Response:
+        return Response(words, media_type="text/csv; charset=utf-8",
+                        headers={"content-disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/api/roster/sheet")
+    async def look_at_sheet(tenant_id: Tenant, body: Sheet) -> dict:
+        try:
+            return sheet.shown(await sheet.look(db, tenant_id, body.text))
+        except sheet.TooMany as full:
+            raise HTTPException(429, str(full)) from None
+
+    @app.post("/api/roster/sheet/save")
+    async def save_sheet(tenant_id: Tenant, body: SheetToSave) -> dict:
+        async with db.transaction(tenant_id) as conn:
+            await may_act(conn)
+        try:
+            return sheet.saved_shown(
+                await sheet.apply(db, tenant_id, body.text, body.fingerprint))
+        except sheet.TooMany as full:
+            raise HTTPException(429, str(full)) from None
+        except sheet.Stale as stale:
+            raise HTTPException(409, str(stale)) from None
+
+    @app.get("/api/roster/caregivers.csv")
+    async def roster_sheet(tenant_id: Tenant) -> Response:
+        return as_sheet(await sheet.caregivers_csv(db, tenant_id), "caregivers.csv")
+
+    @app.get("/api/roster/visits.csv")
+    async def visits_sheet(tenant_id: Tenant, first: Annotated[date, Query(alias="from")],
+                           last: Annotated[date, Query(alias="to")]) -> Response:
+        try:
+            return as_sheet(await sheet.visits_csv(db, tenant_id, first, last), "visits.csv")
+        except sheet.BadDates as bad:
+            raise HTTPException(422, str(bad)) from None
 
     # --- the front desk (spec 005) ---------------------------------------------
 

@@ -108,9 +108,24 @@ API, built on 27 and 28 Dec 2026 and not live yet; they have no screen either.
   arrived and they are already waiting, or when the owner holds their chat;
   each time the timeline says why. Yes and no are read by code, never by a
   model.
+- **The roster sheet.** The owner pastes the caregivers' spreadsheet as
+  text. The first call saves nothing: it says who would be added, who would
+  change and how, who is on the roster and not in the sheet, and every row
+  it could not read, each in a sentence that names the row and the column
+  and repeats nothing that was typed. The second call carries the sheet
+  again with the first answer's fingerprint and saves exactly that, each
+  person in a transaction of their own; if the roster or the sheet has
+  moved since, nothing is saved. A person is their ten-digit number, never
+  their name. A sheet never removes anybody, never touches a visit or an
+  offer, never rewrites a stored number and never keeps an identity number:
+  a column headed as one is not read at all. An unknown word for gender or
+  shift refuses the row, because those decide who is offered a visit. The
+  roster and the visits between two dates come out as sheets too, with any
+  cell a spreadsheet would run as a formula guarded. No model reads a
+  sheet. There is no screen yet, only the API.
 
 All four are tested by running whole simulated agencies, with simulated
-caregivers, families, applicants and an owner, and checking thirty-nine rules
+caregivers, families, applicants and an owner, and checking forty-one rules
 that must never break
 ([shift results](docs/results/simulation.md),
 [front desk results](docs/results/front-desk.md),
@@ -120,7 +135,12 @@ separately, on two sets of written messages, one of them hostile
 ([reader results](docs/results/front-desk-readers.md)), marking on three
 more ([marking results](docs/results/recruiter-marks.md)), and the care
 coordinator's reading on two more
-([coordinator reading results](docs/results/coordinator-readers.md)). Without an API key
+([coordinator reading results](docs/results/coordinator-readers.md)). The
+roster sheet's reader is scored on a deliberately messy sheet written by
+someone who never saw the code
+([roster sheet results](docs/results/roster-sheet.md)): it reads 6 of the 41
+usable rows exactly as the key does, 19 with a detail left empty, 7 wrongly,
+and refuses 9; the file says which and why. Without an API key
 messages are read and answers are marked by keyword matching, and the pages
 say so.
 
@@ -218,6 +238,8 @@ Five rules shape the code.
 | `src/kinshift/seed.py`, `sandbox.py` | The demo agency (invented people only) and each visitor's private copy |
 | `src/kinshift/shift_monitor.py` | The shift monitor: refill, reminders, check-in, no-show |
 | `src/kinshift/approvals.py` | A family approves a replacement: what a yes leads to with the owner's rule on (a function with no database in it), keeping a visit for a caregiver, the family's yes and no, silence, the line of others who said yes, and every way a wait ends |
+| `src/kinshift/sheet.py` | The roster sheet: reading a pasted sheet and what it would do to the roster (two functions with no database in them), saving it one person at a time, and the roster and the visits going out as sheets |
+| `src/kinshift/sheet_scoring.py` | Scores the sheet's reader against a writer's key, row by row and detail by detail |
 | `src/kinshift/cases.py`, `owner.py`, `console.py` | Cases (one thing waiting for the owner), what the owner may do about each, and what the console reads |
 | `src/kinshift/front_desk.py`, `enquiries.py` | The front desk: what to do next with an enquiry (a function with no database in it), and saving it |
 | `src/kinshift/recruiter.py`, `applications.py` | The recruiter: what to ask an applicant next (again a function with no database in it), taking identity numbers out of their messages, and saving each answer with its messages |
@@ -233,7 +255,7 @@ Five rules shape the code.
 | `src/kinshift/spend.py` | The caps on model calls, and a row for what each call cost (never its text) |
 | `src/kinshift/scoring.py` | Scores a reader and a writer on the two sets of written messages |
 | `src/kinshift/locks.py` | The one order locks are taken in: the person, then the shift, then the case |
-| `src/kinshift/sim.py`, `sim_families.py`, `sim_applicants.py`, `sim_reports.py`, `sim_approvals.py`, `sim_owner.py`, `simulator.py` | Simulated caregivers, families, applicants and a simulated owner, the reports and family messages they write, and the runner that plays out whole agencies and checks the rules |
+| `src/kinshift/sim.py`, `sim_families.py`, `sim_applicants.py`, `sim_reports.py`, `sim_approvals.py`, `sim_owner.py`, `sim_rules.py`, `sim_sheet.py`, `simulator.py` | Simulated caregivers, families, applicants and a simulated owner, the reports and family messages they write, and the runner that plays out whole agencies and checks the rules |
 | `src/kinshift/api/` | The HTTP API; it also serves the built web app |
 | `web/` | The web app: Next.js built to static files, which the API serves |
 | `migrations/` | The schema, including the row-level security policies |
@@ -378,10 +400,11 @@ debrief in `docs/learn/` that explains every decision.
 ## Not built yet
 
 A screen for the recruiter, one for care cases, notes and weekly answers,
-one for the owner's rules and one for a visit that waits for a family,
-voice notes, Telegram, the roster sheet import, and sign-in
-for owners. The owner's rules, and a family approving a replacement, are
-not on the live site yet. A model has read the care coordinator's two sets and worded twelve
+one for the owner's rules, one for a visit that waits for a family and one
+for the roster sheet, voice notes, Telegram, and sign-in
+for owners. The owner's rules, a family approving a replacement and the
+roster sheet are not on the live site yet. The roster sheet takes pasted
+text only: no Excel file and no live Google Sheet. A model has read the care coordinator's two sets and worded twelve
 notes, once, on the laptop (27 Dec 2026); in the product the word lists
 still read and the fixed note goes. The front desk's model
 has run

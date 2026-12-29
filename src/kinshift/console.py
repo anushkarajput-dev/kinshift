@@ -742,10 +742,11 @@ async def weekly_in_full(conn: AsyncConnection, tenant_id: UUID, question_id: UU
 async def actions_used(conn: AsyncConnection) -> int:
     """How many things the owner has done. A change of the rules is one of
     them (spec 013): a change that was refused left no step, so it counts
-    for nothing."""
+    for nothing. A roster sheet saved is one too, however many people were
+    in it (spec 015)."""
     return (
         await conn.execute(text("SELECT count(*) FROM events WHERE type = ANY(:types)"),
-                           {"types": [*owner.ACTIONS, "rules.changed"]})
+                           {"types": [*owner.ACTIONS, "rules.changed", "roster.sheet_saved"]})
     ).scalar_one()
 
 

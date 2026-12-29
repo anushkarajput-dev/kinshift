@@ -87,7 +87,19 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   a.jsonl b.jsonl` compares two such files event for event; `--moments`
   ignores the order inside one moment and `--shifts` compares each shift's
   own steps. It writes nothing under `docs/`. Same warning about a running
-  app as `run_simulation.py`.
+  app as `run_simulation.py`. `run --sheet same` has a simulated owner save
+  the roster's own sheet again at noon of the first day, `--sheet changes`
+  one that changes two caregivers and adds four; `compare --but TYPE`
+  leaves steps of one type out of both files and says how many it left out.
+- `uv run python scripts/score_sheet.py` scores the roster sheet's reader on
+  the writer's messy sheet (`tests/data/roster_sheet.csv`, key in
+  `roster_sheet_key.jsonl`) and writes `docs/results/roster-sheet.md`; a
+  test checks that file against the code, so run it again after changing
+  the reader, a word list or the report's wording. No model, no database.
+- `uv run python scripts/run_simulation.py --sheet --runs 300` has a
+  simulated owner save a sheet at noon of every run (two changed, four
+  added); it only prints, and writes no file. With `--coordinator --owner`
+  it runs with care and the simulated owner too.
 
 ## Rules the design depends on
 
@@ -451,6 +463,46 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   the action, wait until `pg_locks` shows it waiting, change the state in
   the holder, let go (`behind_the_visits_lock`). Five such looks in spec
   014 could each be taken out without a test noticing.
+- **A sheet is read and planned by two functions with no database in
+  them** (`sheet.read`, `sheet.plan`, spec 015), and looking saves nothing.
+  The second call carries the sheet again with the plan's fingerprint;
+  nothing is stored between the two. The fingerprint is the plan's inputs
+  (the rows read, every caregiver, and anybody else whose number is in the
+  sheet), never its outputs.
+- **A person is their ten digits, and a stored number is never rewritten**
+  (`sheet.ten_digits`): the simulator's dice are keyed on phones. The
+  database's unique rule is on the characters of a number, so "is this
+  number taken" looks for the digits first and then inserts with `ON
+  CONFLICT DO NOTHING`. Rule I41 reads it after every run.
+- **A sheet is saved one person to a transaction,** in the order of their
+  numbers, each change under that person's lock with their row read again
+  (`sheet.save`). It never holds two people's locks, so a save can stop
+  halfway and saving again finishes it. A sheet never removes anybody and
+  never touches a visit, an offer, a timer or a message.
+- **`None` in a sheet's row is "the sheet does not say"** and changes
+  nothing about anybody. An unknown word for gender or shift refuses the
+  row; an unknown area is a note. An identity column is not read at all,
+  and an identity word anywhere in a heading wins over a known word in it.
+- **A change to a person is taken to every old rule that reads a person.**
+  A rule checked after a run reads a caregiver as they were at the step it
+  judges (`simulator.roster_changes`, `as_it_was`, `names_had`): the step
+  `roster.person_changed` holds old and new. With the rules reading people
+  "now", 101 of 300 agencies with a sheet at noon "broke" I4, I26 or I27
+  and the product was right in each (29 Dec 2026). Exact only with one
+  worker: a wave can read the roster just before a save and write its
+  `offer.sent` step just after.
+- **A set that has been opened and mended against is no longer blind.**
+  The roster sheet found two faults in the reader's rules; both were
+  mended, test first, and the blind score is kept word for word in the
+  report (`sheet_scoring.FIRST_READING`). A heading or a cell of the sheet
+  is never the fix.
+- **"No sentence of the set is in the source" cannot be asked of a set of
+  cells.** A sheet has a cell that says "F". Freeze the word lists before
+  the set is opened (`tests/data/roster_sheet_lists.json`) and fail on any
+  word added since that is in the set.
+- **Each break's old text must match exactly once.** The sheet's 409 and
+  the rules' 409 are the same line; without the assertion that break would
+  have been made in the wrong endpoint and "noticed".
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -632,8 +684,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   made outside this folder); committing the working file whole would undo
   that.
 - **Decided by the owner, 27 Dec 2026, for week 10:** a family approving a
-  replacement (spec 014, approved that day as written), then the roster sheet as a pasted CSV (spec 015, written
-  28 Dec 2026 and waiting for approval: no code until then). Telegram, voice notes and sign-in for owners all stay in the plan:
+  replacement (spec 014, approved that day as written), then the roster sheet as a pasted CSV (spec 015, approved 29 Dec 2026 as
+  written and built that day). Telegram, voice notes and sign-in for owners all stay in the plan:
   the numbers and Telegram in week 11, voice notes, sign-in, the write-up
   and the video in week 12; if it slips, sign-in goes first, then voice
   notes. Briefs for three screens (rules, applicants, care) were sent to the
@@ -675,6 +727,47 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   `src/kinshift` per break, `PYTHONPATH` on the copy's parent, `-x`, the
   files that see the module first, a log of which test noticed, and a
   control with no break before and after.
+- **Week 10, second part, built and committed 29 Dec 2026, not pushed or
+  deployed (spec 015, approved that day):** the roster sheet. `sheet.py`
+  (`read`, `plan`, `look`, `agreed`, `save`, `apply`, the two sheets going
+  out), four endpoints under `/api/roster`, four `roster.*` steps with
+  their words in `web/src/lib/timeline.ts`, `sheet_scoring.py`,
+  `scripts/score_sheet.py`, `docs/results/roster-sheet.md`, `sim_sheet.py`,
+  rule I41, and I4, I14, I15, I26, I27 and I28 reading a caregiver as they
+  were. No migration and no screen. Section 7 of the spec has what changed
+  while building; `docs/learn/week-10-second-half-debrief.md` has the rest.
+- **The writer's sheet, scored 29 Dec 2026:** of 41 rows a careful person
+  reads, 6 as the key, 19 with a detail left empty, 7 wrongly read, 9
+  refused; 22 of the 23 rows nobody should use are refused. **Open, the
+  owner's decision:** its area heading joins two known words with a join
+  word, so the column is not read and 25 of 32 rows lose their area. Do
+  not split headings at join words because of this sheet: grow the reader
+  from elsewhere and score it on a sheet written afterwards.
+- **Deliberate breaks, spec 015:** 173 made, 140 noticed, 33 not. 32 have
+  a test in `tests/test_sheet_found.py`, seen failing against its break;
+  one nothing can notice (the sort at the end of `sheet.read`; it stays,
+  with a comment). None was a fault in the product. Nine were a cell
+  written a way no test wrote it, seven "which one, in what order", five
+  the edge of a limit or a day. The one that mattered: a number that stops
+  being a family's between the look and the save was not in the
+  fingerprint.
+- **Checked 29 Dec 2026 (spec 015):** 3,616 tests pass in one whole run
+  (35 minutes), `ruff check .` is clean and the web app's 626 unit tests
+  pass. The roster's own sheet saved again at noon: the 300 plain
+  timelines are the same event for event apart from the 300 save steps
+  (97,129 events compared, one worker). A sheet that changes two and adds
+  four at noon: 0 of 300 agencies broke a rule with one worker (108,011
+  events, the same seeds twice the same event for event) and 0 of 300
+  with care, the simulated owner and three workers (238,997 events).
+- **The break harness for spec 015 was in a scratch folder too.** Its
+  shape is the one written down for spec 014, plus two things: the test
+  file for what breaks found goes just before the file that checks a
+  published results file (so a behaviour test fails first), and a break
+  that is not first to be noticed by its own test is made again in a
+  fresh copy and run against that test alone.
+- **No simulated save has ever skipped anybody** (300 sheets, 0 skipped).
+  The three ways to be skipped (changed since, number taken, sandbox full)
+  rest on tests that put the state in place by hand and through the lock.
 - **"Held" means a chat the owner has taken over** (`gateway.held`, a
   message's status). Spec 014 never says a visit is held: a visit waits for
   the family and is kept for a caregiver. Keep the two words apart in code.

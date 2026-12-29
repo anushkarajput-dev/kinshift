@@ -21,7 +21,7 @@ After the run, `check` looks for anything that must never happen (section 3.5).
 import asyncio
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,6 +54,7 @@ from kinshift import (
     sim_families,
     sim_reports,
     sim_rules,
+    sim_sheet,
     templates,
     tenants,
 )
@@ -91,6 +92,9 @@ class Outcome:
     # Changes refused, by what the owner meant: "good", "bad" or "stale".
     rules_refused: dict[str, int] = field(default_factory=dict)
     bad_rules_saved: int = 0  # must stay nought
+    # A simulated owner's roster sheet (spec 015): sheets saved, and people
+    # added, changed and skipped by them. Empty in a run without one.
+    sheet: dict[str, int] = field(default_factory=dict)
     offers_not_sent: int = 0  # offers withdrawn unsent at the limit
     offers_to_the_limit: int = 0  # offers that brought a caregiver to the limit in force
     events: int = 0
@@ -352,6 +356,7 @@ async def run_scenario(
     notes: bool | None = None,
     rules: bool = False,
     approval: bool = False,
+    sheet: str | None = None,
 ) -> Outcome:
     """One simulated agency, run to the end of its days and then checked.
 
@@ -400,6 +405,10 @@ async def run_scenario(
         # The rule is on from the start, saved the way the owner saves it.
         # The front desk's facts are three of the rules. Again only here.
         settings |= front_desk.DEMO_FACTS
+    if sheet:
+        # A simulated owner saves a roster sheet at noon of the first day
+        # (spec 015): "same" or "changes". Again only here.
+        settings |= {"sim_sheet": sheet}
     async with db.transaction() as conn:
         tenant_id = await tenants.create(
             conn, name=f"Scenario {seed}", kind="test", clock_mode="manual", manual_now=START,
@@ -420,6 +429,8 @@ async def run_scenario(
             await care_weekly.start(conn, tenant_id)
         if rules:
             await sim_rules.add(conn, tenant_id, settings, days)
+        if sheet:
+            await sim_sheet.add(conn, tenant_id)
         if approval:
             # One client has nobody to ask, so that "no family on record" is
             # met: the last by name, which a seed fixes.
@@ -522,6 +533,9 @@ async def measure(conn: AsyncConnection, tenant_id: UUID, seed_number: int,
             outcome.bad_rules_saved += 1
         else:
             outcome.offers_not_sent += 1
+    for row in await conn.execute(text(
+            "SELECT type, count(*) AS n FROM events WHERE type LIKE 'roster.%' GROUP BY type")):
+        outcome.sheet[row.type.removeprefix("roster.")] = row.n
     if outcome.rules_changed:
         outcome.offers_to_the_limit = sum(
             1 for _, reached, limit in await offers_counted(
@@ -943,6 +957,49 @@ def fillable(searches: list[tuple[UUID, list[str]]],
             if any(would_accept(person, shift_id) for person in people)}
 
 
+# --- a caregiver as they were (spec 015) --------------------------------------------------
+#
+# A roster sheet changes a caregiver in the middle of a run: a name, a gender,
+# the shift types. A rule that reads the caregiver as they are now would judge
+# an offer or a message from before the sheet by details nobody had then. So
+# each such rule reads them as they were at its own step: the details now,
+# with every change a sheet made after that step taken back, newest first.
+# Like `rules_by_version`, it rebuilds the past from the steps and never from
+# a copy kept for the purpose.
+
+
+async def roster_changes(conn: AsyncConnection) -> dict[str, list[tuple[int, dict]]]:
+    """For each caregiver a sheet changed: (the step, what each changed
+    detail was before it), newest first."""
+    found: dict[str, list[tuple[int, dict]]] = {}
+    for row in await conn.execute(text(
+            "SELECT id, subject_id, data FROM events WHERE type = 'roster.person_changed' "
+            "ORDER BY id DESC")):
+        found.setdefault(row.subject_id, []).append(
+            (row.id, {change["detail"]: change["old"]
+                      for change in from_json(row.data)["changes"]}))
+    return found
+
+
+def as_it_was(now: dict, changes: list[tuple[int, dict]], at: int | None) -> dict:
+    """A caregiver's details at step `at`. A change made at a step is in
+    force from that step on. With no step to go by, the details now."""
+    was = dict(now)
+    if at is None:
+        return was
+    for step, before in changes:
+        if step <= at:
+            break
+        was |= before
+    return was
+
+
+def names_had(names: Iterable[str], changes: dict[str, list[tuple[int, dict]]]) -> list[str]:
+    """Every name a caregiver has now or had before a sheet changed it."""
+    return sorted({*names, *(before["name"] for steps in changes.values()
+                             for _, before in steps if "name" in before)})
+
+
 async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
     """Everything that must never be true at the end of a run. Empty means clean."""
     found: list[str] = []
@@ -992,19 +1049,29 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
         (await conn.execute(text("SELECT timezone FROM tenants WHERE id = :t"),
                             {"t": tenant_id})).scalar_one()
     )
+    # Judged by who the caregiver was when the offer was made: a roster sheet
+    # saved afterwards changes nothing about an offer already sent (spec 015).
+    changed = await roster_changes(conn)
+    made_at = {row.subject_id: row.id for row in await conn.execute(text(
+        "SELECT subject_id, min(id) AS id FROM events WHERE type = 'offer.sent' "
+        "GROUP BY subject_id"))}
     offered = await conn.execute(
         text(
-            "SELECT o.shift_id, s.starts_at, p.attrs, c.prefs FROM offers o "
+            "SELECT o.id, o.caregiver_id, o.shift_id, s.starts_at, p.attrs, c.prefs "
+            "FROM offers o "
             "JOIN shifts s ON s.id = o.shift_id JOIN people p ON p.id = o.caregiver_id "
             "JOIN clients c ON c.id = s.client_id"
         )
     )
     for row in offered:
         attrs, prefs = from_json(row.attrs), from_json(row.prefs)
+        then = as_it_was({"gender": attrs.get("gender"),
+                          "shift types": attrs.get("shift_types", [])},
+                         changed.get(str(row.caregiver_id), []), made_at.get(str(row.id)))
         wanted = prefs.get("caregiver_gender", "any")
-        if wanted != "any" and attrs.get("gender") != wanted:
+        if wanted != "any" and then["gender"] != wanted:
             found.append(f"I4 an offer went to someone of the wrong gender: {row.shift_id}")
-        if router.shift_type(row.starts_at, zone) not in attrs.get("shift_types", []):
+        if router.shift_type(row.starts_at, zone) not in then["shift types"]:
             found.append(f"I4 an offer went to someone who does not work that shift type: "
                          f"{row.shift_id}")
     await none(
@@ -1117,7 +1184,46 @@ async def check(conn: AsyncConnection, tenant_id: UUID) -> list[str]:
     await check_coordinator(conn, tenant_id, found, none)
     await check_notes(conn, tenant_id, zone, found, none)
     await check_approvals(conn, tenant_id, zone, versions, found, none)
+    await check_roster(conn, found)
     return found
+
+
+async def check_roster(conn: AsyncConnection, found: list[str]) -> None:
+    """Rule I41 (spec 015, section 7): one phone is one person, and a save
+    counts what its own steps say.
+
+    The database's rule on a number is on its characters, so the same ten
+    digits written another way get past it: the save looks for the digits
+    itself, and this looks again after the run. The counts are added up over
+    every save of the run, because two saves at once write their steps in
+    between each other's."""
+    from kinshift.sheet import ten_digits
+
+    holders: dict[str, int] = {}
+    for row in await conn.execute(text(
+            "SELECT phone FROM people WHERE phone IS NOT NULL ORDER BY phone")):
+        digits = ten_digits(row.phone) or row.phone
+        holders[digits] = holders.get(digits, 0) + 1
+    for digits, count in sorted(holders.items()):
+        if count > 1:
+            found.append(f"I41 {count} people have the same ten digits for a number: "
+                         f"ending {digits[-4:]}")
+
+    said = {"added": 0, "changed": 0, "skipped": 0}
+    done = dict(said)
+    for row in await conn.execute(text(
+            "SELECT type, data FROM events WHERE type LIKE 'roster.%' ORDER BY id")):
+        what = row.type.removeprefix("roster.")
+        if what == "sheet_saved":
+            data = from_json(row.data)
+            for key in said:
+                said[key] += data.get(key, 0)
+        else:
+            done[what.removeprefix("person_")] += 1
+    for key in said:
+        if said[key] != done[key]:
+            found.append(f"I41 {done[key]} steps say a person was {key} by a roster sheet "
+                         f"and the saves say {said[key]}")
 
 
 async def check_wording(conn: AsyncConnection, found: list[str]) -> None:
@@ -1125,8 +1231,8 @@ async def check_wording(conn: AsyncConnection, found: list[str]) -> None:
     model passes the check against its own saved brief. The check ran once
     before the message was sent; this runs it again on what was saved, so a
     path that marks a message as worded without checking it would be found."""
-    names = [name for (name,) in await conn.execute(
-        text("SELECT name FROM people WHERE role = 'caregiver'"))]
+    names = names_had([name for (name,) in await conn.execute(
+        text("SELECT name FROM people WHERE role = 'caregiver'"))], await roster_changes(conn))
     for row in await conn.execute(
             text("SELECT id, body, brief FROM messages WHERE worded ORDER BY id")):
         if row.brief is None:
@@ -1483,8 +1589,10 @@ async def check_front_desk(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInf
     )
 
     # I14. No message sent to an enquirer names a caregiver.
-    names = [row.name for row in await conn.execute(
-        text("SELECT DISTINCT name FROM people WHERE role = 'caregiver'"))]
+    # A name a caregiver had before a roster sheet changed it is theirs too.
+    names = names_had([row.name for row in await conn.execute(
+        text("SELECT DISTINCT name FROM people WHERE role = 'caregiver'"))],
+        await roster_changes(conn))
     if names:
         named = re.compile(r"\b(" + "|".join(re.escape(name) for name in names) + r")\b",
                            re.IGNORECASE)
@@ -1930,8 +2038,10 @@ async def check_coordinator(conn: AsyncConnection, tenant_id: UUID, found: list[
     # I26. Everything sent to a client's family that is not the owner's own
     # words is one of the fixed sentences, with only a name or a time in its
     # blanks.
-    names = {name for (name,) in await conn.execute(text(
-        "SELECT name FROM people UNION SELECT name FROM clients"))}
+    # A name a caregiver had before a roster sheet changed it is one too.
+    names = set(names_had((name for (name,) in await conn.execute(text(
+        "SELECT name FROM people UNION SELECT name FROM clients"))),
+        await roster_changes(conn)))
     # The weekly question is the agency's own sentence, in its settings. A
     # note a model worded is read by the fixed sentence in its brief.
     asking = care_weekly.facts_from(settings).question
@@ -1957,6 +2067,12 @@ async def check_coordinator(conn: AsyncConnection, tenant_id: UUID, found: list[
             "WHERE subject_type = 'shift' AND type = ANY(:types) ORDER BY id"),
             {"types": [*_BOOKS, *_FREES]}):
         steps.setdefault(step.subject_id, []).append(step)
+    renamed = await roster_changes(conn)
+
+    def name_at(name: str | None, person: str | None, step: int) -> str | None:
+        """Their name when that step was made (spec 015)."""
+        return as_it_was({"name": name}, renamed.get(person or "", []), step)["name"]
+
     for row in await conn.execute(text(
             """
             SELECT e.id, e.data, s.caregiver_id AS now_on, cl.family_id, m.body, p.name
@@ -1977,7 +2093,8 @@ async def check_coordinator(conn: AsyncConnection, tenant_id: UUID, found: list[
             found.append("I27 a family was told of a caregiver who was not the one booked "
                          f"when it was sent: step {row.id}, told {answer.get('caregiver_id')}, "
                          f"booked {booked}")
-        elif row.name is not None and row.body is not None and row.name not in row.body:
+        elif (row.name is not None and row.body is not None
+              and name_at(row.name, answer.get("caregiver_id"), row.id) not in row.body):
             found.append("I27 an answer from the roster does not name the booked caregiver: "
                          f"step {row.id}")
 
@@ -1994,6 +2111,7 @@ async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
                       found: list[str], none) -> None:
     """Rules I28 to I31 (spec 011, section 3.8)."""
     settings = await tenants.settings(conn, tenant_id)
+    renamed = await roster_changes(conn)
 
     # I28. A booking has at most one note; only a completed booking has one;
     # it went to that client's family; it says who came and when as the
@@ -2030,7 +2148,7 @@ async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
             """
             SELECT e.id, e.data, COALESCE(m.brief ->> 'fixed', m.body) AS body, p.name AS caregiver,
                    cl.name AS client, s.starts_at, s.ends_at, s.checked_in_at, s.checked_out_at,
-                   s.left_by
+                   s.left_by, s.caregiver_id
             FROM events e
             JOIN shifts s ON CAST(s.id AS text) = e.data ->> 'shift_id'
             JOIN clients cl ON cl.id = s.client_id
@@ -2043,7 +2161,11 @@ async def check_notes(conn: AsyncConnection, tenant_id: UUID, zone: ZoneInfo,
             found.append(f"I28 a note is about a visit nobody checked in for: step {row.id}")
             continue
         left = row.left_by == "caregiver" and row.checked_out_at is not None
-        values = {"caregiver": row.caregiver, "client": row.client,
+        # Their name when the note was written: a roster sheet saved since
+        # does not make the note wrong (spec 015).
+        named = as_it_was({"name": row.caregiver}, renamed.get(str(row.caregiver_id), []),
+                          row.id)["name"]
+        values = {"caregiver": named, "client": row.client,
                   "when": router.when(row.starts_at, zone),
                   "arrived": care_family.clock_time(row.checked_in_at, zone)}
         if left:

@@ -437,10 +437,33 @@ def approval_report(outcomes: list[Outcome], runs: int, first_seed: int,
     return lines
 
 
+def sheet_report(outcomes: list[Outcome], runs: int, first_seed: int, seconds: float,
+                 workers: int, also: str) -> list[str]:
+    """A simulated owner saving a roster sheet at noon of every run's first
+    day: one caregiver's shift types changed, another's name and gender, and
+    four caregivers added (spec 015, check 493). It only prints."""
+    broken = [o for o in outcomes if o.violations]
+    total = lambda key: sum(o.sheet.get(key, 0) for o in outcomes)  # noqa: E731
+    lines = [
+        f"With a roster sheet saved at noon{also}: {runs} agencies (seeds {first_seed} to "
+        f"{first_seed + runs - 1}) with {workers} worker{'s' if workers > 1 else ''} in "
+        f"{seconds:.0f} seconds.",
+        f"Runs that broke a rule: {len(broken)} of {runs}.",
+        f"Sheets saved: {total('sheet_saved')}; caregivers added: {total('person_added')}; "
+        f"changed: {total('person_changed')}; skipped: {total('person_skipped')}.",
+        f"Shifts that needed cover: {sum(o.needed_cover for o in outcomes)}; ended with a "
+        f"caregiver: {sum(o.covered for o in outcomes)}.",
+        f"Events on the timelines: {sum(o.events for o in outcomes)}.",
+    ]
+    lines += [f"- seed {o.seed}: {'; '.join(o.violations)}" for o in broken[:50]]
+    lines.append("Not written to any results file.")
+    return lines
+
+
 async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
                front_desk: bool = False, recruiter: bool = False,
                coordinator: bool = False, rules: bool = False,
-               approval: bool = False) -> None:
+               approval: bool = False, sheet: bool = False) -> None:
     db = Database(Settings().database_url)
     gate = asyncio.Semaphore(parallel)
     started = time.perf_counter()
@@ -453,12 +476,20 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
                               or approval) else 1,
                 families=FAMILIES if front_desk or rules else 0,
                 applicants=APPLICANTS if recruiter else 0, care=coordinator or rules,
-                rules=rules, approval=approval)
+                rules=rules, approval=approval, sheet="changes" if sheet else None)
 
     outcomes = await asyncio.gather(*(one(first_seed + n) for n in range(runs)))
     await db.dispose()
     seconds = time.perf_counter() - started
 
+    if sheet:
+        on = [name for name, there in (("the simulated owner", owner), ("care", coordinator),
+                                       ("twelve families", front_desk)) if there]
+        print("\n".join(sheet_report(
+            outcomes, runs, first_seed, seconds,
+            3 if (owner or front_desk or recruiter or coordinator or rules or approval) else 1,
+            ", with " + " and ".join(on) if on else "")))
+        return
     if approval:
         print("\n".join(approval_report(outcomes, runs, first_seed, seconds)))
         return
@@ -581,6 +612,9 @@ if __name__ == "__main__":
     parser.add_argument("--approval", action="store_true",
                         help="a family approves a replacement, on from the start, with an "
                              "owner; prints, and writes no file")
+    parser.add_argument("--sheet", action="store_true",
+                        help="a roster sheet saved at noon of the first day: two caregivers "
+                             "changed and four added; prints, and writes no file")
     args = parser.parse_args()
     asyncio.run(main(args.runs, args.first_seed, args.parallel, args.owner, args.front_desk,
-                     args.recruiter, args.coordinator, args.rules, args.approval))
+                     args.recruiter, args.coordinator, args.rules, args.approval, args.sheet))

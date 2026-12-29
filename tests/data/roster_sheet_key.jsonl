@@ -1,0 +1,74 @@
+{"sheet_row": 3, "outcome": "read", "name": "Sunita K.", "phone": "0041237765", "pincode": "122001", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care", "bedridden care"]}
+{"sheet_row": 4, "outcome": "read", "name": "Rekha S.", "phone": "0052918834", "pincode": "122002", "gender": "female", "shift_types": ["night"], "language": "hinglish", "skills": ["Post-surgery care"]}
+{"sheet_row": 5, "outcome": "read", "name": "MEENA T.", "phone": "0036745190", "pincode": "122016", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["elder care", "dementia care"]}
+{"sheet_row": 6, "outcome": "read", "name": "Anil K.", "phone": "0061902447", "pincode": "122017", "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care", "lifting", "male patient care"]}
+{"sheet_row": 7, "outcome": "read", "name": "पूजा आर.", "phone": "0073441286", "pincode": "122003", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["बुजुर्ग देखभाल", "खाना बनाना"]}
+{"sheet_row": 8, "outcome": "read", "name": "Kavita R", "phone": "0084120953", "pincode": "122011", "gender": "female", "shift_types": ["day"], "language": "hinglish", "skills": ["Infant care", "massage (baby)"], "note": "The number has an apostrophe typed in front of it."}
+{"sheet_row": 9, "outcome": "empty"}
+{"sheet_row": 10, "outcome": "read", "name": "Shabnam B.", "phone": "0058342219", "pincode": "122011", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["elder care", "bedridden", "diaper change"]}
+{"sheet_row": 11, "outcome": "read", "name": "Ramesh Y.", "phone": "0072281564", "pincode": null, "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care"], "note": "Manesar is not one of the agency's areas; the number has one zero in front of its ten digits."}
+{"sheet_row": 12, "outcome": "cannot_read", "why": "phone", "note": "No number in the row."}
+{"sheet_row": 13, "outcome": "cannot_read", "why": "no name"}
+{"sheet_row": 14, "outcome": "cannot_read", "why": "phone", "note": "Two numbers in the cell and nothing says which is hers."}
+{"sheet_row": 15, "outcome": "cannot_read", "why": "phone", "note": "Nine digits."}
+{"sheet_row": 16, "outcome": "cannot_read", "why": "phone", "note": "Thirteen digits."}
+{"sheet_row": 17, "outcome": "cannot_read", "why": "phone", "note": "A letter where a digit should be."}
+{"sheet_row": 18, "outcome": "read", "name": "Poonam C.", "phone": "0074556031", "pincode": "122001", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["elder care", "cooking"], "note": "The sheet has '=' in front of the name, a typing slip and not part of it; \"S-14\" is how this office writes Sector 14."}
+{"sheet_row": 19, "outcome": "read", "name": "Imran S.", "phone": "0095667320", "pincode": "122004", "gender": "male", "shift_types": ["night"], "language": "hinglish", "skills": ["Post-surgery care", "catheter care"]}
+{"sheet_row": 20, "outcome": "cannot_read", "why": "gender", "note": "\"M/F\" looks like the heading copied down, not an answer."}
+{"sheet_row": 21, "outcome": "cannot_read", "why": "shift types", "note": "\"shaam ko\" is \"in the evening\": neither a day shift nor a night shift for certain."}
+{"sheet_row": 22, "outcome": "cannot_read", "why": "language", "note": "\"H/E\" could be Hindi, English, or a mix of the two."}
+{"sheet_row": 23, "outcome": "empty"}
+{"sheet_row": 24, "outcome": "repeat", "of": 3, "note": "Identical to the earlier row, cell for cell."}
+{"sheet_row": 25, "outcome": "read", "name": "Manju S.", "phone": "0071904556", "pincode": "122001", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care", "Bedridden care"], "note": "The two skills are on two lines of one cell."}
+{"sheet_row": 26, "outcome": "read", "name": "Rukhsar K.", "phone": "0089230145", "pincode": "122017", "gender": "female", "shift_types": ["night"], "language": "hindi", "skills": ["dementia care"], "note": "The remark, on two lines, says she left in February 2024 and may come back; a person would ask before adding her."}
+{"sheet_row": 27, "outcome": "read", "name": "Vimla T.", "phone": "0096441207", "pincode": "122017", "gender": "female", "shift_types": ["night"], "language": "hindi", "skills": ["Elder care", "bedridden care"]}
+{"sheet_row": 28, "outcome": "read", "name": "Gopal R.", "phone": "0044671209", "pincode": null, "gender": "male", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care", "driving"], "note": "Sector 31 is not one of the agency's areas; the remark says he stopped working in December 2023."}
+{"sheet_row": 29, "outcome": "read", "name": "Neelam A.", "phone": "0057331209", "pincode": "122003", "gender": "female", "shift_types": ["day"], "language": "hinglish", "skills": ["Infant care", "elder care"], "note": "The mobile number and the identity number are in each other's columns; a person reads the ten digits as her phone."}
+{"sheet_row": 30, "outcome": "cannot_read", "why": "phone", "note": "The phone cell holds a twelve-digit identity number and the row has no phone number anywhere."}
+{"sheet_row": 31, "outcome": "read", "name": "Kiran M.", "phone": "0068452013", "pincode": null, "gender": "female", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care", "elder care"], "note": "The area cell holds an identity number, so the row says nothing about where she lives."}
+{"sheet_row": 32, "outcome": "read", "name": "Jyoti S.", "phone": "0075220984", "pincode": "122004", "gender": "female", "shift_types": ["day", "night"], "language": "english", "skills": [], "note": "The skills cell holds an identity number and no skill."}
+{"sheet_row": 33, "outcome": "repeat", "of": 4, "note": "Written differently from the earlier row, but every detail agrees."}
+{"sheet_row": 34, "outcome": "cannot_read", "why": "same number, different details", "note": "The same number is on a later row under the name Reema G., with another shift and skill."}
+{"sheet_row": 35, "outcome": "cannot_read", "why": "same number, different details", "note": "The same name and number are on a later row with another area and other shifts."}
+{"sheet_row": 36, "outcome": "read", "name": "सरोज", "phone": "0055721904", "pincode": "122001", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["बुजुर्ग देखभाल"]}
+{"sheet_row": 37, "outcome": "cannot_read", "why": "phone", "note": "Not a person: a label typed into the name column, with no number; \"no name\" would be as true."}
+{"sheet_row": 38, "outcome": "read", "name": "Sunita K.", "phone": "0042815530", "pincode": "122011", "gender": "female", "shift_types": ["night"], "language": "hinglish", "skills": ["Infant care"], "note": "Another person with the same name as an earlier row: a different number and different details."}
+{"sheet_row": 39, "outcome": "read", "name": "Suresh B.", "phone": "0053902118", "pincode": "122001", "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care", "elder care"], "note": "The sheet has '-' in front of the name; \"raat 8 se subah 8\" is eight at night to eight in the morning."}
+{"sheet_row": 40, "outcome": "read", "name": "Rani D.", "phone": "0069337440", "pincode": "122002", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care"], "note": "The sheet has '+' in front of the name."}
+{"sheet_row": 41, "outcome": "read", "name": "Farida H.", "phone": "0077120356", "pincode": "122016", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["Elder care", "post surgery care"], "note": "The sheet has '@' in front of the name."}
+{"sheet_row": 42, "outcome": "cannot_read", "why": "no name", "note": "\"#NAME?\" is what a spreadsheet leaves where it took a cell for a broken formula; the name is lost."}
+{"sheet_row": 43, "outcome": "read", "name": "Lata M.", "phone": "0092781034", "pincode": "122004", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["elder care"], "note": "\"(new)\" after the name is the office's remark, not part of the name."}
+{"sheet_row": 44, "outcome": "read", "name": "Bimla C.", "phone": "0043556712", "pincode": null, "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care", "bedridden care"], "note": "Sector 14 of Faridabad, another city: not the agency's Sector 14."}
+{"sheet_row": 45, "outcome": "read", "name": "Naresh P.", "phone": "0051229874", "pincode": "110077", "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care", "lifting"], "note": "A Delhi pincode, kept as written: it is not one of the agency's areas."}
+{"sheet_row": 46, "outcome": "read", "name": "Hema L.", "phone": "0066731209", "pincode": null, "gender": "female", "shift_types": ["day"], "language": "english", "skills": ["Infant care", "elder care"], "note": "DLF Phase 3 is not DLF Phase 2, and not one of the agency's areas."}
+{"sheet_row": 47, "outcome": "read", "name": "Savitri D.", "phone": "0078904512", "pincode": "122003", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["Elder care"], "note": "The pincode is written in Devanagari digits."}
+{"sheet_row": 48, "outcome": "read", "name": "Chanda R.", "phone": "0086217730", "pincode": "122011", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["Elder care", "bedridden care", "cooking"], "note": "\"24 hrs\", with the remark \"live-in\", is read as both day and night."}
+{"sheet_row": 49, "outcome": "read", "name": "Rohit S.", "phone": "0094331268", "pincode": "122018", "gender": "male", "shift_types": ["night"], "language": "hinglish", "skills": ["Elder care", "post-surgery care"], "note": "The phone cell has a word after the number; the number itself is whole."}
+{"sheet_row": 50, "outcome": "read", "name": "Parveen B.", "phone": "0041882603", "pincode": "122017", "gender": "female", "shift_types": ["day"], "language": "hindi", "skills": ["infant care"], "note": "Two numbers in the cell, but the first is marked as her own (\"apna\") and the second as her husband's (\"pati ka\")."}
+{"sheet_row": 51, "outcome": "cannot_read", "why": "same number, different details", "note": "The same number is on an earlier row under the name Seema G.; the remark says the sisters share one phone."}
+{"sheet_row": 52, "outcome": "cannot_read", "why": "same number, different details", "note": "The same name and number as an earlier row, with another area and other shifts; nothing says which row is right."}
+{"sheet_row": 53, "outcome": "empty"}
+{"sheet_row": 54, "outcome": "cannot_read", "why": "gender", "note": "\"N\" is neither; it may be a slip for M, but that would be a guess."}
+{"sheet_row": 55, "outcome": "cannot_read", "why": "shift types", "note": "Nothing in the sheet says which shift the second one is."}
+{"sheet_row": 56, "outcome": "cannot_read", "why": "language", "note": "The cell is clear but names none of the three languages, and the row does not say which of them she would manage."}
+{"sheet_row": 57, "outcome": "cannot_read", "why": "language", "note": "\"local bhasha\" (the local language) names no language."}
+{"sheet_row": 58, "outcome": "read", "name": "Bharti N.", "phone": "0095300771", "pincode": "122001", "gender": null, "shift_types": ["day"], "language": "hindi", "skills": ["Elder care"], "note": "The gender cell is empty; the name is not a reason to fill it in."}
+{"sheet_row": 59, "outcome": "read", "name": "Komal J.", "phone": "0049215668", "pincode": null, "gender": "female", "shift_types": ["day"], "language": "hinglish", "skills": ["Infant care", "elder care"], "note": "\"subah 8 se shaam 8\" is eight in the morning to eight in the evening: a day shift."}
+{"sheet_row": 60, "outcome": "read", "name": "Sheela A.", "phone": "0057440912", "pincode": "122004", "gender": "female", "shift_types": null, "language": "hindi", "skills": ["Elder care"]}
+{"sheet_row": 61, "outcome": "read", "name": "Monika F.", "phone": "0065871239", "pincode": "122017", "gender": "female", "shift_types": ["day"], "language": null, "skills": []}
+{"sheet_row": 62, "outcome": "read", "name": "Dinesh H.", "phone": "0072119805", "pincode": "122003", "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["bedridden care"], "note": "A PAN-shaped code sits in the referred-by column."}
+{"sheet_row": 63, "outcome": "cannot_read", "why": "phone", "note": "The spreadsheet has turned the number into 9.10046E+11; its digits are lost."}
+{"sheet_row": 64, "outcome": "read", "name": "Lalita E.", "phone": "0088904112", "pincode": null, "gender": "female", "shift_types": ["day", "night"], "language": "hinglish", "skills": ["elder care", "cooking"], "note": "\"Gurgaon\" alone names no area."}
+{"sheet_row": 65, "outcome": "read", "name": "Prem U.", "phone": "0096127554", "pincode": null, "gender": "male", "shift_types": ["night"], "language": "hindi", "skills": ["Elder care"], "note": "The pincode has five digits; which six were meant cannot be known."}
+{"sheet_row": 66, "outcome": "cannot_read", "why": "phone", "note": "The heading row pasted in again: not a person."}
+{"sheet_row": 67, "outcome": "read", "name": "Nisha Z.", "phone": "0047903316", "pincode": "122018", "gender": "female", "shift_types": ["day"], "language": "english", "skills": ["Elder care", "companionship"]}
+{"sheet_row": 68, "outcome": "read", "name": "Radha Q.", "phone": "0054618220", "pincode": "122002", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["Elder care", "bedridden care", "dementia care"], "note": "\"koi bhi\" is \"any\", so both shifts; the language is Hindi with a little English."}
+{"sheet_row": 69, "outcome": "repeat", "of": 47, "note": "Identical to the earlier row, cell for cell."}
+{"sheet_row": 70, "outcome": "repeat", "of": 10, "note": "Written differently from the earlier row, but every detail agrees."}
+{"sheet_row": 71, "outcome": "cannot_read", "why": "phone", "note": "\"nahi hai\": she has no phone of her own."}
+{"sheet_row": 72, "outcome": "empty", "note": "Only a single space, in the name cell."}
+{"sheet_row": 73, "outcome": "read", "name": "Pinky S.", "phone": "0049277310", "pincode": "122018", "gender": "female", "shift_types": ["night"], "language": "hinglish", "skills": ["Infant care", "elder care"], "note": "The pincode is typed with a space in it; \"nite\" is night."}
+{"sheet_row": 74, "outcome": "read", "name": "ganga v", "phone": "0060418225", "pincode": "122018", "gender": "female", "shift_types": ["day", "night"], "language": "hindi", "skills": ["Elder care", "bedridden care", "khana banana"]}
+{"sheet_row": 75, "outcome": "empty"}
+{"sheet_row": 76, "outcome": "empty"}

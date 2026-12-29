@@ -143,7 +143,8 @@ async def run(args: argparse.Namespace) -> int:
         async with gate:
             outcome = await simulator.run_scenario(
                 db, seed, workers=args.workers, owner=args.owner, care=args.care,
-                notes=False if args.no_notes else None, approval=args.approval)
+                notes=False if args.no_notes else None, approval=args.approval,
+                sheet=args.sheet)
             if outcome.violations:
                 broken.append((seed, outcome.violations))
 
@@ -201,6 +202,16 @@ def compare(args: argparse.Namespace) -> int:
     if first.keys() != second.keys():
         print("not the same seeds")
         return 2
+    if args.but:
+        # Steps of these types are left out of both files and counted, so
+        # that "the same apart from the one step of the save" can be asked.
+        left_out = 0
+        for timelines in (first, second):
+            for seed, lines in timelines.items():
+                kept = [line for line in lines if line.split(" | ")[1] not in args.but]
+                left_out += len(lines) - len(kept)
+                timelines[seed] = kept
+        print(f"left out: {left_out} steps of type {', '.join(args.but)}")
     if args.moments:
         first = {seed: moments(lines) for seed, lines in first.items()}
         second = {seed: moments(lines) for seed, lines in second.items()}
@@ -240,6 +251,8 @@ def main() -> int:
     running.add_argument("--no-notes", action="store_true",
                          help="with --care: no note after a visit, no weekly question")
     running.add_argument("--owner", action="store_true", help="the simulated owner too")
+    running.add_argument("--sheet", choices=("same", "changes"),
+                         help="a roster sheet saved at noon of the first day (spec 015)")
     running.add_argument("--approval", action="store_true",
                          help="a family approves a replacement, on from the start (spec 014)")
     comparing = commands.add_parser("compare", help="compare two files of timelines")
@@ -247,6 +260,8 @@ def main() -> int:
     comparing.add_argument("b")
     comparing.add_argument("--moments", action="store_true")
     comparing.add_argument("--shifts", action="store_true")
+    comparing.add_argument("--but", action="append", default=[], metavar="TYPE",
+                           help="leave steps of this type out of both files")
     args = parser.parse_args()
     if args.command == "run":
         return asyncio.run(run(args))
