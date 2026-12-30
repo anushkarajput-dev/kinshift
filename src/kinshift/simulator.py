@@ -83,6 +83,17 @@ class Outcome:
     covered_when_fillable: int = 0
     minutes_to_fill: list[float] = field(default_factory=list)
     duplicate_deliveries: int = 0
+    # Spec 016, section 3.2. Offers a simulated caregiver answered at all;
+    # the replies the simulator made late on purpose, by what became of
+    # them (`LATE`); and each visit someone would have said yes to that
+    # ended without a caregiver, by why (`MISSES`), with the visit named.
+    offers_answered: int = 0
+    late: dict[str, int] = field(default_factory=dict)
+    misses: dict[str, int] = field(default_factory=dict)
+    missed: list[tuple[str, str]] = field(default_factory=list)
+    # Batches of a caregiver's messages, read together, that held a reply to
+    # an offer: what a reading model would have been asked (section 3.4).
+    readings: int = 0
     cases_opened: int = 0
     owner_actions: int = 0  # what a simulated owner did ...
     owner_refused: int = 0  # ... and what it tried on a screen that was out of date
@@ -568,6 +579,22 @@ async def measure(conn: AsyncConnection, tenant_id: UUID, seed_number: int,
     outcome.covered = len(covered)
     outcome.fillable = len(can_be_filled)
     outcome.covered_when_fillable = len(can_be_filled & covered)
+
+    def late(person: str, shift: UUID) -> bool:
+        return bool(settings.get("sim_faults")) and sim.replies_late(
+            settings, phones[person], keys[shift])
+
+    replies = await offer_replies(conn, late)
+    outcome.offers_answered, outcome.late = replies.answered, replies.late
+    outcome.readings = await offer_readings(conn)
+    could_ask = dict(searches)  # a visit's last search is the one that stays
+    for shift_id in sorted(can_be_filled - covered, key=lambda shift: keys[shift]):
+        willing = [person for person in could_ask[shift_id]
+                   if sim.answer_to_offer(settings, phones[person], keys[shift_id]) == "accept"]
+        why = why_missed([fate(replies.last.get((shift_id, person)), late=late(person, shift_id))
+                          for person in willing])
+        outcome.misses[why] = outcome.misses.get(why, 0) + 1
+        outcome.missed.append((keys[shift_id], why))
     await measure_front_desk(conn, settings, outcome)
     await measure_recruiter(conn, settings, outcome)
     await measure_coordinator(conn, settings, outcome)
@@ -939,6 +966,113 @@ async def measure_recruiter(conn: AsyncConnection, settings: dict, outcome: Outc
     outcome.marks_made = counts.marks_made
     outcome.marks_found = counts.marks_found
     outcome.marker_calls = counts.marker_calls
+
+
+# What became of a reply the simulator made late on purpose. Each is exactly
+# one of these (spec 016, check 501). "other" must stay nought in a run with
+# no family asked to approve: it is a yes whose offer is neither taken,
+# withdrawn nor run out.
+LATE = ("confirmed", "withdrawn", "ended", "no", "yes_but", "other")
+
+
+def late_outcome(intent: str, offer_status: str) -> str:
+    """A no and a "yes, but" are counted as what they said. A yes is counted
+    by what had become of its offer: she got the visit; the offer had been
+    withdrawn (the visit was filled, or she now had a clash); or the search
+    had ended with nobody."""
+    if intent != "accept":
+        return {"decline": "no", "conditional": "yes_but"}.get(intent, "other")
+    # An accepted offer is cancelled when its caregiver later loses the
+    # visit (no confirmation, no arrival, their own cancellation): the late
+    # yes did confirm them.
+    return {"accepted": "confirmed", "cancelled": "confirmed", "withdrawn": "withdrawn",
+            "expired": "ended"}.get(offer_status, "other")
+
+
+@dataclass(frozen=True)
+class Replies:
+    answered: int  # offers a simulated caregiver answered at all
+    late: dict[str, int]  # the late ones, by `late_outcome`
+    # For each visit and caregiver, the offer of that visit's last search:
+    # how it ended, and what she answered (None: nothing).
+    last: dict[tuple[UUID, str], tuple[str, str | None]]
+
+
+async def offer_replies(conn: AsyncConnection,
+                        late: Callable[[str, UUID], bool]) -> Replies:
+    """Every offer of this agency with the simulated reply to it, read after
+    a run. A simulated reply is named after its offer (`sim.sim_reply`), so
+    the two are tied by that name and by nothing about when they happened.
+    It only reads."""
+    rows = (await conn.execute(text(
+        """
+        SELECT o.shift_id, o.caregiver_id, o.status, o.round = s.search_round AS in_last,
+               m.sim ->> 'intent' AS intent
+        FROM offers o JOIN shifts s ON s.id = o.shift_id
+        LEFT JOIN messages m ON m.direction = 'in'
+             AND m.external_message_id = 'sim-offer-' || o.id::text || '-0'
+        ORDER BY o.created_at, o.id
+        """))).all()
+    answered, counts, last = 0, {}, {}
+    for row in rows:
+        person = str(row.caregiver_id)
+        if row.in_last:
+            last[(row.shift_id, person)] = (row.status, row.intent)
+        if row.intent is None:
+            continue
+        answered += 1
+        if late(person, row.shift_id):
+            what = late_outcome(row.intent, row.status)
+            counts[what] = counts.get(what, 0) + 1
+    return Replies(answered, counts, last)
+
+
+async def offer_readings(conn: AsyncConnection) -> int:
+    """How many times the agent read a batch of messages with a reply to an
+    offer in it. Each is one question to a reading model, if there is one,
+    whether or not the search then found anybody. It only reads."""
+    replies = {row.id for row in await conn.execute(text(
+        "SELECT id FROM messages WHERE direction = 'in' "
+        "AND external_message_id LIKE 'sim-offer-%'"))}
+    read = (await conn.execute(text(
+        "SELECT data FROM events WHERE type = 'conversation.read'"))).all()
+    return sum(1 for row in read if replies & set(from_json(row.data).get("message_ids", [])))
+
+
+# Why a visit that someone would have said yes to ended without a caregiver.
+# Each miss is exactly one of these (spec 016, check 504).
+MISSES = ("late_on_purpose", "too_slow", "never_asked", "other")
+
+
+def fate(offer: tuple[str, str | None] | None, *, late: bool) -> str:
+    """What became of one willing caregiver in a visit's last search."""
+    if offer is None:
+        return "never_asked"
+    status, intent = offer
+    if intent is None:
+        return "no_answer"
+    if status in ("accepted", "cancelled"):
+        return "accepted"  # they got the visit; cancelled is "and then lost it"
+    return "late_on_purpose" if late else "too_slow"
+
+
+def why_missed(fates: list[str]) -> str:
+    """One row for one missed visit, from what became of everyone who would
+    have said yes to it.
+
+    "Late on purpose" only if that is the whole story: every willing
+    caregiver was asked and each one's yes was a reply the simulator made
+    late. One willing caregiver who was slow by their own habit, or who was
+    never asked, and the miss is the rules' and not the simulator's: that
+    is the side to err on.
+    """
+    if fates and all(one == "late_on_purpose" for one in fates):
+        return "late_on_purpose"
+    if "too_slow" in fates:
+        return "too_slow"
+    if "never_asked" in fates:
+        return "never_asked"
+    return "other"
 
 
 def fillable(searches: list[tuple[UUID, list[str]]],

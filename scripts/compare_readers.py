@@ -117,7 +117,8 @@ async def main(every: float) -> None:
             api_key=settings.llm_api_key, model=settings.llm_model,
             base_url=settings.llm_base_url or None,
         )
-        recording = DATA / "recordings" / f"{settings.llm_model.replace('/', '_')}.json"
+        recording = DATA / "recordings" / (
+            f"replies-reader--{settings.llm_model.replace('/', '_')}.json")
         recording.parent.mkdir(exist_ok=True)
         readers[settings.llm_model] = RecordedReader(recording, live, _pace(every))
     else:

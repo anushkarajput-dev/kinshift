@@ -1,0 +1,30 @@
+{
+ "made": "30 Dec 2026",
+ "runs": 2000,
+ "first_seed": 1000,
+ "seconds": 1079,
+ "broke_a_rule": 0,
+ "shifts": 24000,
+ "events": 648176,
+ "double_confirmed": 0,
+ "needed_cover": 10778,
+ "covered": 8098,
+ "fillable": 8352,
+ "covered_when_fillable": 8047,
+ "duplicates": 15917,
+ "offers_answered": 23650,
+ "late": {
+  "confirmed": 215,
+  "ended": 270,
+  "no": 676,
+  "withdrawn": 963,
+  "yes_but": 270
+ },
+ "misses": {
+  "late_on_purpose": 241,
+  "never_asked": 4,
+  "too_slow": 60
+ },
+ "readings": 23475,
+ "missed_other": []
+}

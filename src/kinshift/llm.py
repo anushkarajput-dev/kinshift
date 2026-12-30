@@ -182,6 +182,64 @@ class Pace:
         return await ask()
 
 
+# --- what a token costs (spec 016, section 3.4) -------------------------------
+#
+# A price is a lookup with its source and the day it was read (R116): the
+# provider's list price in US dollars for a million tokens, in and out, not
+# cached and not batched. A model with no line here has no cost: the measure
+# says "not measured", never nought. The key is on a free plan and nothing
+# was paid; cost is counted at the list price all the same.
+PRICES: dict[str, dict[str, Any]] = {
+    "openai/gpt-oss-20b": {
+        "in": 0.17, "out": 0.36,
+        "source": "https://console.groq.com/docs/model/openai/gpt-oss-20b",
+        "read": "30 Dec 2026"},
+    "openai/gpt-oss-120b": {
+        "in": 0.33, "out": 0.71,
+        "source": "https://console.groq.com/docs/model/openai/gpt-oss-120b",
+        "read": "30 Dec 2026"},
+}
+# Rupees for one US dollar: the reference rate of 21 Dec 2026, the newest
+# one found on the day the prices were read.
+RUPEES: dict[str, Any] = {
+    "per_dollar": 92.3532,
+    "source": "Financial Benchmarks India reference rate for 21 Dec 2026, as republished "
+              "by the Metropolitan Stock Exchange's archive of RBI reference rates",
+    "read": "30 Dec 2026"}
+
+
+def price_of(model: str) -> dict[str, Any] | None:
+    return PRICES.get(model)
+
+
+async def _counted(ask: Callable[[], Any]) -> tuple[Any, list[int] | None]:
+    """Ask, and say what the provider reported the call took in tokens, in
+    and out (None if it said nothing). Calls made inside are still seen by
+    whoever is collecting outside."""
+    outer = _calls.get()
+    with collecting() as calls:
+        answer = await ask()
+    if outer is not None:
+        outer.extend(calls)
+    told = [call for call in calls if call.tokens_in is not None and call.tokens_out is not None]
+    return answer, ([sum(call.tokens_in for call in told),
+                     sum(call.tokens_out for call in told)] if told else None)
+
+
+def mean_tokens(path: Path) -> tuple[int, float, float] | None:
+    """How many calls of a recording kept their tokens, and the mean tokens
+    in and out of those. None for a recording with none (made before
+    30 Dec 2026) or no file."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    kept = list(json.loads(path.read_text()).get("tokens", {}).values())
+    if not kept:
+        return None
+    return (len(kept), sum(one[0] for one in kept) / len(kept),
+            sum(one[1] for one in kept) / len(kept))
+
+
 def used(tokens_in: int | None, tokens_out: int | None) -> None:
     """Called by a model's client with the token counts the provider reported."""
     call = _call.get()
@@ -380,23 +438,18 @@ class RecordedReader:
 
     def __init__(self, path: Path, live: Reader | None = None,
                  pace: Pace | None = None) -> None:
-        self._path = Path(path)
         self._live = live
         self.pace = pace
         self.uses_model = live is not None and live.uses_model
-        self._answers: dict[str, str] = (
-            json.loads(self._path.read_text()) if self._path.exists() else {}
-        )
+        # Kept like every other recording since 30 Dec 2026 (spec 016): under
+        # the instructions and what was shown, with the tokens each call took.
+        self._recording = Recording(path, getattr(live, "_model", ""), pace)
 
     async def read(self, messages: list[str], items: list[str]) -> str:
-        key = hashlib.sha256(prompt(messages, items).encode()).hexdigest()
-        if key not in self._answers:
-            if self._live is None:
-                raise LookupError("No recorded answer for this question, and no live reader.")
-            live = self._live
-            self._answers[key] = await _asked(self.pace, lambda: live.read(messages, items))
-            self._path.write_text(json.dumps(self._answers, indent=2, ensure_ascii=False))
-        return self._answers[key]
+        live = self._live
+        return await self._recording.answer(
+            INSTRUCTIONS, prompt(messages, items),
+            None if live is None else lambda: live.read(messages, items))
 
 
 # --- the front desk's reader (spec 005) --------------------------------------
@@ -571,6 +624,10 @@ class Recording:
         saved = json.loads(self._path.read_text()) if self._path.exists() else {}
         self.model: str = saved.get("model") or model
         self._answers: dict[str, str] = saved.get("answers", {})
+        # Tokens in and out of each call, under the same key, for calls made
+        # since 30 Dec 2026 (spec 016, check 516). An older recording has
+        # none and still replays.
+        self._tokens: dict[str, list[int]] = saved.get("tokens", {})
 
     @staticmethod
     def _key(instructions: str, shown: str) -> str:
@@ -593,11 +650,14 @@ class Recording:
                     "model to ask. If the instructions changed, the recording is out of "
                     "date: delete it, or record again with a key.")
             # A call that fails raises here, so a failure is never kept as an answer.
-            self._answers[key] = await _asked(self.pace, ask)
+            self._answers[key], took = await _counted(lambda: _asked(self.pace, ask))
+            if took is not None:
+                self._tokens[key] = took
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(
-                {"model": self.model, "answers": self._answers}, indent=1,
-                ensure_ascii=False) + "\n")
+            kept = {"model": self.model, "answers": self._answers}
+            if self._tokens:
+                kept["tokens"] = self._tokens
+            self._path.write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
         return self._answers[key]
 
 

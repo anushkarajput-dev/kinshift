@@ -6,7 +6,8 @@ what changed while building, each with its reason.
 ## 1. Where things stand
 
 **Built 27 and 28 Dec 2026 from spec 014, which you approved on 27 Dec.
-It is committed on `main`; nothing is pushed or deployed.**
+It was pushed on 29 Dec 2026 (CI green on `b7fbe53`); nothing of it is
+deployed.**
 
 What exists now:
 

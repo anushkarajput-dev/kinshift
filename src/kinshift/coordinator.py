@@ -691,6 +691,10 @@ async def handle_turn(
         await shift_reply()
         if heard.just_shift:
             return None
+    # After the shift monitor's part, which named its own messages: what the
+    # coordinator queues from here answers the report's part of the batch.
+    if heard.ids:
+        await gateway.answering(conn, max(heard.ids))
     report = await reports.of_caregiver(conn, person_id)
     if report is not None:
         await shift_monitor.lock_shift(conn, report.shift_id)

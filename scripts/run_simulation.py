@@ -55,6 +55,7 @@ workers. It prints its counts and writes no file.
 
 import argparse
 import asyncio
+import json
 import statistics
 import time
 from datetime import date
@@ -71,6 +72,46 @@ COORDINATOR = RESULTS.with_name("coordinator.md")
 EARLIER = "## Earlier runs"
 FAMILIES = 12
 APPLICANTS = 10
+
+
+def write_numbers(path: Path, runs: int, first_seed: int, seconds: float,
+                  outcomes: list[Outcome], **numbers) -> None:
+    """The run's numbers as numbers, beside the file people read, so that
+    `results.gather` reads no sentence (spec 016, section 3.2)."""
+    path.with_suffix(".json").write_text(json.dumps({
+        "made": f"{date.today():%d %b %Y}", "runs": runs, "first_seed": first_seed,
+        "seconds": round(seconds),
+        "broke_a_rule": sum(1 for outcome in outcomes if outcome.violations),
+        **numbers}, indent=1, ensure_ascii=False) + "\n")
+
+
+def added(outcomes: list[Outcome], name: str) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for outcome in outcomes:
+        for key, count in getattr(outcome, name).items():
+            found[key] = found.get(key, 0) + count
+    return dict(sorted(found.items()))
+
+
+def breaking(outcomes: list[Outcome], rule: str) -> int:
+    """Agencies in which this one rule was broken."""
+    return sum(1 for outcome in outcomes
+               if any(found.startswith(rule + " ") for found in outcome.violations))
+
+
+LATE_WORDS = {"confirmed": "a yes while the offer was still open: confirmed (some lost the "
+                           "visit again later)",
+              "withdrawn": "a yes after the offer was withdrawn (the visit was filled, or "
+                           "they now had a clash): nobody confirmed",
+              "ended": "a yes after the search had ended with nobody: nobody confirmed",
+              "no": "a no", "yes_but": "a \"yes, but\"", "other": "anything else"}
+MISS_WORDS = {
+    "late_on_purpose": "Everyone willing was asked, and each one's yes was a reply the "
+                       "simulator made late on purpose",
+    "too_slow": "Someone willing was asked and their yes came too late by their own habit: "
+                "the search was shorter than their usual time to answer",
+    "never_asked": "Someone willing was never asked in the last search",
+    "other": "Anything else"}
 
 
 def earlier_runs() -> list[str]:
@@ -505,6 +546,12 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
         else:
             COORDINATOR.parent.mkdir(parents=True, exist_ok=True)
             COORDINATOR.write_text("\n".join(lines))
+            count = lambda name: sum(getattr(o, name) for o in outcomes)  # noqa: E731
+            write_numbers(COORDINATOR, runs, first_seed, seconds, outcomes,
+                          said_about_health=breaking(outcomes, "I26"),
+                          problems_said=count("problems_said"),
+                          problems_reached=count("problems_reached"),
+                          notes_sent=count("notes_told_us") + count("notes_plain"))
         return
     if recruiter:
         lines = recruiter_report(outcomes, runs, first_seed, seconds, owner)
@@ -524,6 +571,9 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
         else:
             FRONT_DESK.parent.mkdir(parents=True, exist_ok=True)
             FRONT_DESK.write_text("\n".join(lines))
+            write_numbers(FRONT_DESK, runs, first_seed, seconds, outcomes,
+                          could_book=sum(o.could_book for o in outcomes),
+                          booked_as_meant=sum(o.booked_as_meant for o in outcomes))
         return
 
     broken = [o for o in outcomes if o.violations]
@@ -535,6 +585,8 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
     for outcome in outcomes:
         for status, count in outcome.final_statuses.items():
             statuses[status] = statuses.get(status, 0) + count
+
+    late, misses = added(outcomes, "late"), added(outcomes, "misses")
 
     def share(part: int, whole: int) -> str:
         return f"{part / whole:.1%}" if whole else "n/a"
@@ -567,6 +619,27 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
         f"{statistics.median(minutes):.0f} min |" if minutes else "| Time to fill | n/a |",
         f"| Time to confirmation, 90th percentile | {percentile(0.9)} |",
         f"| Duplicate deliveries injected and ignored | {total('duplicate_deliveries')} |",
+        f"| Offers a simulated caregiver answered | {total('offers_answered')} |",
+        f"| ... of those, replies made late on purpose (six times that person's usual) | "
+        f"{sum(late.values())} |",
+        f"| Agencies with two caregivers confirmed for one visit (rule I1) | "
+        f"{breaking(outcomes, 'I1')} of {runs} |",
+        f"| Batches of replies to an offer that were read | {total('readings')} |",
+        "",
+        "What became of each late reply:",
+        "",
+        "| A late reply that was | Replies |",
+        "|---|---|",
+        *(f"| {LATE_WORDS[what]} | {late.get(what, 0)} |" for what in LATE_WORDS
+          if what != "other" or late.get(what)),
+        "",
+        f"Why each of the {fillable - covered_fillable} visits that someone would have said "
+        "yes to ended without a caregiver. Each is in exactly one row; a visit goes in the "
+        "first row only if that is its whole story:",
+        "",
+        "| Why | Visits |",
+        "|---|---|",
+        *(f"| {MISS_WORDS[why]} | {misses.get(why, 0)} |" for why in MISS_WORDS),
         "",
         "Final state of every shift: "
         + ", ".join(f"{count} {status}" for status, count in sorted(statuses.items())) + ".",
@@ -590,6 +663,15 @@ async def main(runs: int, first_seed: int, parallel: int, owner: bool = False,
     lines += earlier_runs()
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     RESULTS.write_text("\n".join(lines) + "\n")
+    write_numbers(RESULTS, runs, first_seed, seconds, outcomes,
+                  shifts=total("shifts"), events=total("events"),
+                  double_confirmed=breaking(outcomes, "I1"), needed_cover=needed,
+                  covered=covered, fillable=fillable, covered_when_fillable=covered_fillable,
+                  duplicates=total("duplicate_deliveries"),
+                  offers_answered=total("offers_answered"), late=late, misses=misses,
+                  readings=total("readings"),
+                  missed_other=[[o.seed, visit] for o in outcomes
+                                for visit, why in o.missed if why == "other"])
     print("\n".join(lines))
 
 

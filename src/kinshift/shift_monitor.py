@@ -113,6 +113,7 @@ async def handle_reply(
     # Rule 17. The messages were read a moment ago with no lock held; the owner
     # may have taken the chat since. Look again under the person's lock, and if
     # the chat is held (or was when it was read), decide nothing.
+    await gateway.answering(conn, max(message_ids))
     await lock_person(conn, person_id)
     if held_when_read or await gateway.held(conn, person_id):
         await hold_messages(conn, tenant_id, person_id, conversation_id)

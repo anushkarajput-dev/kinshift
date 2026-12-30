@@ -459,6 +459,7 @@ async def handle_family(conn: AsyncConnection, tenant_id: UUID, conversation_id:
     if the owner holds the chat."""
     from kinshift import shift_monitor
 
+    await gateway.answering(conn, max(message_ids))
     await lock_person(conn, person_id)
     if await gateway.held(conn, person_id):
         await shift_monitor.hold_messages(conn, tenant_id, person_id, conversation_id)

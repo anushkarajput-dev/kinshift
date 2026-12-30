@@ -6,7 +6,8 @@ what changed while building, each with its reason.
 ## 1. Where things stand
 
 **Built 29 Dec 2026 from spec 015, which you approved that day as written.
-It is committed on `main`; nothing is pushed or deployed.**
+It was pushed on 29 Dec 2026 (CI green on `b7fbe53`); nothing of it is
+deployed.**
 
 What exists now:
 
@@ -49,7 +50,7 @@ Still open:
 - **The area column of the writer's sheet is not read** (section 6, first
   item). Whether a heading may be split at a join word is yours to decide.
 - **A screen** for the sheet is the other session's, agreed with you first.
-- **Nothing is pushed.** A deploy, when you ask for one, would still be
+- **Nothing is deployed.** A deploy, when you ask for one, would still be
   the rulebook's first; this spec adds no migration to it.
 - The recruiter's recordings (check 209) are a day overdue.
 
@@ -372,6 +373,6 @@ is what was stored.
   page), then the Telegram bot.
 - **The recordings,** one a day: the recruiter's two sets (check 209) first.
 - **A screen for the sheet** joins the three already with the other session.
-- **Nothing since the rulebook is deployed,** and this spec is not pushed.
+- **Nothing since the rulebook is deployed.**
   A deploy would run migrations 0014 and 0015 on the live database for the
   first time; checks 393 and 453 are made after it.

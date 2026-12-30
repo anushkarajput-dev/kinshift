@@ -1,6 +1,6 @@
 # Front desk: simulation results
 
-Run on 23 Dec 2026: 300 simulated agencies (seeds 1000 to 1299), each with 12 simulated families writing in, three workers, in 182 seconds.
+Run on 30 Dec 2026: 300 simulated agencies (seeds 1000 to 1299), each with 12 simulated families writing in, three workers, in 339 seconds.
 
 Everything here is simulated. The families are made up and their habits are drawn
 from a seed. Each simulated message carries what it means, so no reader, keyword or

@@ -442,6 +442,7 @@ async def handle_turn(conn: AsyncConnection, tenant_id: UUID, conversation_id: U
     With `word`, the reply is saved with a brief for a writer to word it from."""
     # The messages were read a moment ago with no lock held. Look again under
     # the person's lock: the owner may have taken the chat, or closed the enquiry.
+    await gateway.answering(conn, max(message_ids))
     await lock_person(conn, person_id)
     if held_when_read or await gateway.held(conn, person_id):
         await shift_monitor.hold_messages(conn, tenant_id, person_id, conversation_id)

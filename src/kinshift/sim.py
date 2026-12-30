@@ -118,6 +118,13 @@ def answer_to_offer(settings: dict, person_id: str, shift_id: str) -> str | None
     return None
 
 
+def replies_late(settings: dict, person_id: str, shift_id: str) -> bool:
+    """With faults on, one reply in ten arrives six times later than that
+    person's usual. One function for the run and for the count made after
+    it (spec 016, section 3.2), so the two cannot disagree."""
+    return roll(settings.get("sim_seed", 0), shift_id, person_id, "late") < 0.1
+
+
 def meaning(sim: dict, items: list[OpenItem]) -> Interpretation:
     """Turn the meaning attached to a simulated message into an interpretation,
     held to the same rule as a reader's answer: it must be about something that
@@ -167,7 +174,7 @@ async def on_offer_sent(conn: AsyncConnection, tenant_id: UUID, offer_id: UUID) 
         # and make some people answer long after the shift is likely filled.
         delay = round(delay / 60) * 60
         which = await shift_key(conn, row.shift_id)
-        if roll(settings.get("sim_seed", 0), which, who, "late") < 0.1:
+        if replies_late(settings, who, which):
             delay *= 6
     await jobs.enqueue(conn, tenant_id, "sim_reply", {"offer_id": str(offer_id)},
                        delay_seconds=delay)

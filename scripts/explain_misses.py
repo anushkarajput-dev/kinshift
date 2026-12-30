@@ -25,7 +25,14 @@ from kinshift import handlers, sim, tenants
 from kinshift.config import Settings
 from kinshift.db import Database, from_json, set_tenant
 from kinshift.llm import RuleBasedReader
-from kinshift.simulator import COVERED, START, seed_scenario
+from kinshift.simulator import (
+    COVERED,
+    START,
+    fate,
+    offer_replies,
+    seed_scenario,
+    why_missed,
+)
 from kinshift.worker import Worker
 
 
@@ -51,19 +58,25 @@ async def misses(db: Database, seed: int) -> list[tuple]:
 
 
 async def explain(conn, settings: dict) -> list[tuple]:
+    """Every missed visit of this agency: the row it goes in (the four of
+    `simulator.MISSES`, spec 016 section 3.2), then what the timeline says
+    about it. "Fillable" is today's: someone who could be asked in the last
+    search would have said yes."""
     phones = {str(r.id): r.phone or "" for r in await conn.execute(
         text("SELECT id, phone FROM people"))}
     shifts = {r.id: r for r in await conn.execute(
-        text("SELECT id, status, escalation_reason FROM shifts"))}
+        text("SELECT id, status, escalation_reason, search_wave FROM shifts"))}
     events = (await conn.execute(text(
         "SELECT type, subject_id, reason, data FROM events WHERE type IN "
         "('shift.search_started', 'shift.confirmed', 'shift.opened', 'shift.cancelled') "
         "ORDER BY id"))).all()
-    offers: dict[UUID, dict[str, str]] = {}
-    for r in await conn.execute(text("SELECT shift_id, caregiver_id, status FROM offers")):
-        offers.setdefault(r.shift_id, {})[str(r.caregiver_id)] = r.status
+    keys = {shift_id: await sim.shift_key(conn, shift_id) for shift_id in shifts}
 
-    willing: dict[UUID, set[str]] = {}
+    def late(person: str, shift_id: UUID) -> bool:
+        return sim.replies_late(settings, phones[person], keys[shift_id])
+
+    replies = await offer_replies(conn, late)
+    could_ask: dict[UUID, list[str]] = {}
     searches: Counter = Counter()
     confirmed: Counter = Counter()
     opened_because: dict[UUID, str] = {}
@@ -71,30 +84,38 @@ async def explain(conn, settings: dict) -> list[tuple]:
         shift_id = UUID(e.subject_id)
         if e.type == "shift.search_started":
             searches[shift_id] += 1
-            which = await sim.shift_key(conn, shift_id)
-            for person in from_json(e.data).get("could_ask", []):
-                if sim.answer_to_offer(settings, phones[person], which) == "accept":
-                    willing.setdefault(shift_id, set()).add(person)
-            willing.setdefault(shift_id, set())
+            could_ask[shift_id] = from_json(e.data).get("could_ask", [])
         elif e.type == "shift.confirmed":
             confirmed[shift_id] += 1
         else:
             opened_because[shift_id] = e.reason
 
     found = []
-    for shift_id, people in willing.items():
+    for shift_id, people in could_ask.items():
+        willing = [person for person in people
+                   if sim.answer_to_offer(settings, phones[person], keys[shift_id]) == "accept"]
         shift = shifts[shift_id]
-        if not people or shift.status in COVERED:
+        if not willing or shift.status in COVERED:
             continue
-        fates = sorted(offers.get(shift_id, {}).get(p, "never asked") for p in people)
+        fates = sorted(fate(replies.last.get((shift_id, person)), late=late(person, shift_id))
+                       for person in willing)
         found.append((
+            MISS_WORDS[why_missed(fates)],
             "filled once, then lost" if confirmed[shift_id] else "never filled",
-            f"{searches[shift_id]} search(es)",
+            f"{searches[shift_id]} search(es), {shift.search_wave} wave(s) in the last",
             opened_because.get(shift_id, "?"),
             shift.escalation_reason,
             ", ".join(fates),
         ))
     return found
+
+
+MISS_WORDS = {
+    "late_on_purpose": "1. every willing caregiver's yes was made late on purpose",
+    "too_slow": "2. a willing caregiver's yes came too late by their own habit",
+    "never_asked": "3. a willing caregiver was never asked in the last search",
+    "other": "4. anything else",
+}
 
 
 async def main(runs: int, first_seed: int, parallel: int) -> None:
@@ -110,9 +131,10 @@ async def main(runs: int, first_seed: int, parallel: int) -> None:
     every = [miss for result in results for miss in result]
     print(f"{len(every)} fillable shifts went uncovered in {runs} runs "
           f"(seeds {first_seed} to {first_seed + runs - 1})\n")
-    for position in range(5):
-        print(["Filled before?", "Searches", "Why it opened (last)", "Why the owner was told",
-               "Willing caregivers' offers"][position])
+    for position in range(6):
+        print(["The row it goes in (the rows add up to the misses)", "Filled before?",
+               "Searches", "Why it opened (last)", "Why the owner was told",
+               "What became of each willing caregiver"][position])
         for value, count in Counter(m[position] for m in every).most_common(12):
             print(f"  {count:4d}  {value}")
         print()

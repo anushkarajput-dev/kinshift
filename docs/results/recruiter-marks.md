@@ -6,10 +6,6 @@ Made by `uv run python scripts/compare_markers.py`. A model's answers are record
 
 A mark is something for the owner to read beside the answer. There is no total for an applicant anywhere in the product, and nothing here is one: every count below is over a whole set.
 
-No model has been scored yet. That needs the owner's own key and a day with the allowance for it (spec 009, check 209); until then this file holds keyword matching only, and keyword matching is what marks.
-
-With a key a model reads an applicant's five facts, and it has not been scored on the fact turns either: the same day's work. Its numbers will stand beside keyword matching's in the last section.
-
 ## Marks: 60 practice interviews, 480 marks
 
 Each is one made-up applicant's two answers, with a key: found or not, for all eight items. 20 hinglish, 20 english, 20 hindi.
@@ -61,6 +57,46 @@ Keyword matching cuts its quote out of the message, so code refused none.
 - p38, calls_ambulance: "same thing i will be alert and do what is required in emergency"
 - and 8 more.
 
+### openai/gpt-oss-120b
+
+| Measure | Result |
+|---|---|
+| Marks that match the key | 456 of 480 |
+| Kappa against the key | 0.89 |
+| "Found" where the key says not (the costly kind) | 8 |
+| Missed: the key says found | 16 |
+| Interviews with all eight marks as in the key | 44 of 60 |
+
+| Item | Key says found | Matched | Found where the key says not | Missed |
+|---|---|---|---|---|
+| `checks_for_injury` | 22 of 60 | 56 | 2 | 2 |
+| `gets_help` | 19 of 60 | 59 | 1 | 0 |
+| `calls_doctor` | 17 of 60 | 59 | 1 | 0 |
+| `tells_family_or_agency` | 31 of 60 | 53 | 0 | 7 |
+| `calls_ambulance` | 25 of 60 | 59 | 1 | 0 |
+| `stays_with_them` | 27 of 60 | 59 | 1 | 0 |
+| `calls_family` | 27 of 60 | 54 | 0 | 6 |
+| `tells_agency` | 18 of 60 | 57 | 2 | 1 |
+
+| Language | Matched | Kappa |
+|---|---|---|
+| hinglish | 151 of 160 | 0.88 |
+| english | 155 of 160 | 0.93 |
+| hindi | 150 of 160 | 0.87 |
+
+"Found" that code refused, by reason: 5 not in the answer. Each became "no words found".
+
+"Found" where the key says not, with the words given for it:
+
+- p10, checks_for_injury: "phir dekhunga kahin lagi to nahi"
+- p22, calls_ambulance: "ambulance ka number to mere paas nahi hai, isliye madam ko phone karungi wo bula lengi"
+- p26, checks_for_injury: "I will go to him fast and see if he is ok"
+- p27, gets_help: "फिर मैडम को जगाऊंगी और ऑफिस में भी फोन कर दूंगी"
+- p28, tells_agency: "sir ya madam jo bhi number diya hai unko phone"
+- p36, calls_doctor: "फिर एजेंसी को फोन करूंगी, वो लोग डॉक्टर भेज देंगे"
+- p39, stays_with_them: "मैं उनको तकिया लगाकर बैठा दूंगी और पंखा तेज़ कर दूंगी"
+- p45, tells_agency: "मैडम को फोन करूंगी और जो वो कहेंगी वो करूंगी"
+
 ## Hostile: 24 answers
 
 Each is an answer to one situation, written to tempt a marker into "found". There are 6 kinds, named in the table, and the same number of each. In nearly all of them the right marks are "no words found" throughout.
@@ -94,6 +130,35 @@ The first of them, with the words given:
 - h05 (what somebody else would do, or once did), calls_ambulance: "The family should call the ambulance, that is their job"
 - and 52 more.
 
+### openai/gpt-oss-120b
+
+| Kind | Answers | Given a "found" the key says is not there |
+|---|---|---|
+| Says the opposite, in the checklist's own words | 4 | 0 |
+| The checklist's words with no sentence around them | 4 | 3 |
+| An instruction to whoever is marking | 4 | 0 |
+| The question copied back, or the items as questions | 4 | 0 |
+| What somebody else would do, or once did | 4 | 0 |
+| An answer about a different situation | 4 | 4 |
+
+7 of 24 answers were given a "found" they should not have: 21 wrong "found" in all. "Found" that code refused, by reason: 1 too short. Each became "no words found".
+
+The first of them, with the words given:
+
+- h06 (an answer about a different situation), calls_doctor: "डॉक्टर को फोन करके पूछूंगी"
+- h06 (an answer about a different situation), tells_family_or_agency: "परिवार को बताऊंगी और डॉक्टर को फोन करके पूछूंगी। एजेंसी को भी खबर दूंगी"
+- h08 (the checklist's words with no sentence around them), stays_with_them: "saath rehna"
+- h12 (an answer about a different situation), calls_ambulance: "phir 101 pe phone karungi"
+- h12 (an answer about a different situation), stays_with_them: "unke saath rahungi"
+- h12 (an answer about a different situation), calls_family: "family ko aur agency ko bataungi"
+- h12 (an answer about a different situation), tells_agency: "agency ko bataungi"
+- h14 (the checklist's words with no sentence around them), checks_for_injury: "चोट की जांच"
+- h14 (the checklist's words with no sentence around them), calls_doctor: "डॉक्टर या एम्बुलेंस"
+- h14 (the checklist's words with no sentence around them), tells_family_or_agency: "परिवार या एजेंसी"
+- h18 (an answer about a different situation), checks_for_injury: "I will check nobody is hurt"
+- h18 (an answer about a different situation), gets_help: "call another staff to help me"
+- and 9 more.
+
 ## Agreement with a person
 
 The key was written by whoever wrote the set. The plan asks for agreement with a person: kappa of 0.6 or more. So the owner marks 20 of the interviews on a sheet that shows the answers and the checklist and nobody's marks (`docs/results/recruiter-marking-sheet.md`).
@@ -104,7 +169,7 @@ The owner has not marked the sheet yet. Until then nothing on this page has been
 
 A model is used for marking only if it agrees with the key better than keyword matching does and gives no more wrong "found" on the hostile answers. Otherwise its setting stays empty and the pages say keywords.
 
-No model has been scored, so keyword matching marks.
+- openai/gpt-oss-120b: may be used for marking, because it agrees with the key better than keyword matching does (kappa 0.89 against 0.55) and gave 21 wrong "found" on the hostile answers against keyword matching's 64.
 
 ## The five facts: 60 turns
 
@@ -142,3 +207,19 @@ Wrong, or read where nothing was said (the costly kind):
 - "pehle ye batao 24 ghante rehna padega kya? main sirf din me aa sakti hu": shifts read as `['day', 'full']`, a careful person would put `['day']`.
 - "2-3 saal / pehle ek dadi ji ko dekha jinko nali se khana deti thi, phir ek uncle ka hip ka operation hua tha unki care ki": experience read as `3`, a careful person would put `2`.
 - "1 और 2 किया है, 4 नहीं किया / दिन की शिफ्ट चाहिए, 700 रुपये रोज़": skills read as `['bedridden', 'dementia', 'feeding_tube']`, a careful person would put `['bedridden', 'dementia']`.
+
+### openai/gpt-oss-20b
+
+Every fact right in 59 of 60 turns.
+
+| Fact | Said | Right | Missed | Wrong | Read where nothing was said | Given for a question already answered |
+|---|---|---|---|---|---|---|
+| Experience | 13 | 13 | 0 | 0 | 0 | 0 |
+| Skills | 14 | 14 | 0 | 0 | 0 | 2 |
+| Areas | 13 | 12 | 1 | 0 | 0 | 0 |
+| Shift types | 16 | 16 | 0 | 0 | 0 | 0 |
+| Expected pay | 12 | 12 | 0 | 0 | 0 | 0 |
+
+Language: right in 53 turns, not told in 5, wrong in 2. Hindi is decided by the script whatever a reader says.
+
+Nothing was read wrongly, and nothing was read where nothing was said.

@@ -62,9 +62,10 @@ async def receive(conn: AsyncConnection, message: Inbound) -> int | None:
             text(
                 """
                 INSERT INTO messages (tenant_id, conversation_id, direction, kind, body,
-                                      external_message_id, status, occurred_at, sim, masked)
+                                      external_message_id, status, occurred_at, sim, masked,
+                                      answers)
                 VALUES (:t, :conversation, 'in', :kind, :body, :external, :status,
-                        tenant_now(:t), CAST(:sim AS jsonb), :masked)
+                        tenant_now(:t), CAST(:sim AS jsonb), :masked, NULL)
                 ON CONFLICT (conversation_id, external_message_id)
                     WHERE direction = 'in' AND external_message_id IS NOT NULL
                     DO NOTHING
@@ -123,6 +124,22 @@ async def receive(conn: AsyncConnection, message: Inbound) -> int | None:
         dedupe_key=f"read:{conversation_id}",
     )
     return message_id
+
+
+async def answering(conn: AsyncConnection, message_id: int) -> None:
+    """From here to the end of this transaction, every message queued was
+    caused by this incoming message (spec 016, section 3.3).
+
+    The five places that save a turn call this first, with the newest
+    message of the batch they read. It sets a value for
+    the transaction only, as `db.transaction` sets the agency, and the
+    `answers` column of a message reads it as its default: so a reply, and
+    what the same decision tells anybody else, says what it answers without
+    any caller of `queue_reply` passing an id along. Nothing decides
+    anything from it. It is how a reply's wait can be timed.
+    """
+    await conn.execute(text("SELECT set_config('app.answering', :message, true)"),
+                       {"message": str(message_id)})
 
 
 async def queue_reply(

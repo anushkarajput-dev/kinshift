@@ -29,6 +29,8 @@ from kinshift import (
     handlers,
     marks,
     owner,
+    reply_times,
+    results,
     rulebook,
     sandbox,
     sheet,
@@ -143,7 +145,8 @@ def create_app(
     # Built once and kept on the app, so a worker anywhere runs the same jobs.
     built = handlers.build(reader, desk, writer, budget=budget,
                            writer_timeout=settings.llm_writer_timeout_seconds,
-                           recruit=recruit, marker=marker, care=care)
+                           recruit=recruit, marker=marker, care=care,
+                           reads_with_model=reader.uses_model or desk.uses_model)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -214,6 +217,26 @@ def create_app(
         if time.monotonic() - worker.last_looked > settings.worker_stale_seconds:
             return JSONResponse({"ok": False, "worker": "stuck"}, status_code=503)
         return JSONResponse({"ok": True, "worker": "running"})
+
+    # The numbers (spec 016, section 3.6). Public and with no sandbox: the
+    # published file, and the time to reply made now from its table. The
+    # answer is kept for a minute, so a stranger cannot make it work hard.
+    numbers: dict[str, Any] = {}
+
+    @app.get("/api/results")
+    async def the_numbers() -> dict:
+        now = time.monotonic()
+        if not numbers or now - numbers["at"] >= 60:
+            async with db.transaction() as conn:
+                typed = await reply_times.measure(conn, "web")
+                simulated = await reply_times.measure(conn, "sim")
+            live = results.as_json([results.reply_time(typed, simulated)])["measures"][0]
+            kept = results.published()
+            numbers.update(at=now, answer={
+                "made": kept["made"], "verdicts": kept["verdicts"],
+                "measures": [live if one["key"] == "reply_time" else one
+                             for one in kept["measures"]]})
+        return numbers["answer"]
 
     @app.post("/api/sandbox", status_code=201)
     async def start_sandbox(request: Request, response: Response) -> dict:

@@ -31,6 +31,7 @@ from kinshift import (
     llm,
     marks,
     recruiter,
+    reply_times,
     router,
     shift_monitor,
     sim,
@@ -66,7 +67,7 @@ def build(
     reader: Reader, desk: DeskReader | None = None, writer: Writer | None = None, *,
     budget: spend.Budget | None = None, writer_timeout: float = 8.0,
     recruit: ApplicantReader | None = None, marker: marks.Marker | None = None,
-    care: CareReader | None = None,
+    care: CareReader | None = None, reads_with_model: bool = False,
 ) -> tuple[dict[str, Handler], dict[str, StagedHandler], dict[str, Handler]]:
     """The handler tables for a worker, wired to the given models: plain
     handlers, staged handlers, and what to do when a job of some kind gives up.
@@ -376,7 +377,7 @@ def build(
                 worded = await drafts.word(writer, brief, names, timeout_seconds=writer_timeout)
 
         async def apply(conn: AsyncConnection) -> None:
-            await _send(conn, job, worded, spent)
+            await _send(conn, job, worded, spent, model=reads_with_model)
 
         return _and_record(apply, job.tenant_id, calls)
 
@@ -611,7 +612,7 @@ NOT_WORDED = {
 
 
 async def _send(conn: AsyncConnection, job: Job, worded: Worded | None = None,
-                spent: str | None = None) -> None:
+                spent: str | None = None, *, model: bool = False) -> None:
     """Send one message from the outbox: the draft that passed the check if
     there is one, otherwise the words it was saved with.
 
@@ -744,10 +745,14 @@ async def _send(conn: AsyncConnection, job: Job, worded: Worded | None = None,
     await channels.send(row.channel, row.external_id, body)
     await conn.execute(
         text(
-            "UPDATE messages SET status = 'sent', sent_at = tenant_now(:t) WHERE id = :id"
+            # `sent_at` is the agency's time. `went_at` is real time, for the
+            # one thing that needs it: how long the person waited (spec 016).
+            "UPDATE messages SET status = 'sent', sent_at = tenant_now(:t), went_at = now() "
+            "WHERE id = :id"
         ),
         {"t": job.tenant_id, "id": row.id},
     )
+    await reply_times.note(conn, row.id, model=model)
     await events.record(
         conn,
         job.tenant_id,

@@ -96,6 +96,21 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
   `roster_sheet_key.jsonl`) and writes `docs/results/roster-sheet.md`; a
   test checks that file against the code, so run it again after changing
   the reader, a word list or the report's wording. No model, no database.
+- `uv run python scripts/the_numbers.py` gathers the plan's twelve targets
+  and writes `docs/results/numbers.md` and `src/kinshift/numbers.json` (the
+  image holds no `docs/`; `GET /api/results` returns the second). It scores
+  every set again, by keywords and by each recording, and calls no model; a
+  test checks both files against the code, so run it again after changing a
+  set, a scoring function, a recording, a run's JSON or a sentence of
+  `results.py`. `--count` first counts the backend's tests and runs the web
+  app's (a minute) into `docs/results/by-hand.json`, which also holds the
+  landing page's walkthrough, timed by hand. The long runs are not made by
+  it: the plain run, `--front-desk` and `--coordinator` each write a `.json`
+  beside their report, and that is what it reads.
+- `uv run python scripts/explain_misses.py --runs 300` plays the same plain
+  agencies and prints, for every visit someone would have said yes to that
+  ended with nobody, which of four rows it goes in and what the timeline
+  says about it. It only prints.
 - `uv run python scripts/run_simulation.py --sheet --runs 300` has a
   simulated owner save a sheet at noon of every run (two changed, four
   added); it only prints, and writes no file. With `--coordinator --owner`
@@ -503,6 +518,33 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
 - **Each break's old text must match exactly once.** The sheet's 409 and
   the rules' 409 are the same line; without the assertion that break would
   have been made in the wrong endpoint and "noticed".
+- **A reply is tied to its message by an id the transaction carries**
+  (`gateway.answering`, spec 016). The five places that save a turn say
+  which message they are answering, once; the `answers` column's default
+  reads it, so no caller of `queue_reply` changed. An offer of a later wave,
+  a reminder and a timer's message answer nothing. Never "the next message
+  in the chat".
+- **A reply's time is the database's real `now()`,** never the agency's
+  clock (`messages.went_at` beside `sent_at`). `reply_times` is a system
+  table like `jobs`: five small columns, no text, no id of anybody, no
+  policy, and it outlives the sandbox. No row for a held chat, the owner's
+  own words, or an agency whose clock is set by hand.
+- **A number is published with its verdict, and a target that is not met
+  says so** (`results.py`). Four verdicts: met, not met, not measured as
+  promised (made another way than the plan said, whatever the number), not
+  measured yet. Two sets are never added into one percentage. Nothing is
+  tuned to move a number in the spec that measures it.
+- **A price is a lookup with its source and the day it was read**
+  (`llm.PRICES`, `llm.RUPEES`). A model with no line has no cost: "not
+  measured", never nought.
+- **A table that belongs to no agency is shared by every test.** A test of
+  `reply_times` works out what it expects from the whole table, or writes
+  on a channel nothing else writes. The endpoint's test passed alone and
+  failed beside the reply-time tests (found by the break run's control,
+  30 Dec 2026).
+- **A script is never named after one of Python's own modules.**
+  `scripts/numbers.py` hid `numbers` from everything it imported and the
+  database driver would not load.
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -692,8 +734,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   other session that day; each screen is agreed with the owner there. The
   rulebook is still not deployed. The plan is
   `~/.claude/plans/week-2-yes-plan-wiggly-lark.md`.
-- **Week 10, first part, built 27 and 28 Dec 2026, committed 28 Dec, not
-  pushed or deployed (spec 014, approved 27 Dec 2026):** a family approves a
+- **Week 10, first part, built 27 and 28 Dec 2026, pushed 29 Dec, not
+  deployed (spec 014, approved 27 Dec 2026):** a family approves a
   replacement. `approvals.py`, the tenth rule (`family_approval`, off or 5
   to 60 minutes), migration 0015, the family's answer in
   `care_family.family_move`, the owner's two actions (`owner.confirm_kept`,
@@ -727,8 +769,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   `src/kinshift` per break, `PYTHONPATH` on the copy's parent, `-x`, the
   files that see the module first, a log of which test noticed, and a
   control with no break before and after.
-- **Week 10, second part, built and committed 29 Dec 2026, not pushed or
-  deployed (spec 015, approved that day):** the roster sheet. `sheet.py`
+- **Week 10, second part, built and pushed 29 Dec 2026, not deployed
+  (spec 015, approved that day):** the roster sheet. `sheet.py`
   (`read`, `plan`, `look`, `agreed`, `save`, `apply`, the two sheets going
   out), four endpoints under `/api/roster`, four `roster.*` steps with
   their words in `web/src/lib/timeline.ts`, `sheet_scoring.py`,
@@ -756,7 +798,8 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
   uncommitted web files and `DESIGN.md`: the web app's 626 unit tests,
   lint and the type check passed first; the build and the browser tests
   were not run here. It is the other session's work and stays its to
-  change. Not pushed.
+  change. Pushed that day; CI, which builds it and runs the browser
+  tests, was green on `b7fbe53`. Not deployed.
 - **Checked 29 Dec 2026 (spec 015):** 3,616 tests pass in one whole run
   (35 minutes), `ruff check .` is clean and the web app's 626 unit tests
   pass. The roster's own sheet saved again at noon: the 300 plain
@@ -774,6 +817,50 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
 - **No simulated save has ever skipped anybody** (300 sheets, 0 skipped).
   The three ways to be skipped (changed since, number taken, sandbox full)
   rest on tests that put the state in place by hand and through the lock.
+- **Week 11, first part, built 30 Dec 2026, not committed, not deployed
+  (spec 016, approved that day as written):** the numbers. `results.py`
+  (the plan's twelve targets, four verdicts, `gather`, `collect`),
+  `scripts/the_numbers.py`, `docs/results/numbers.md`,
+  `src/kinshift/numbers.json`, `GET /api/results`, `reply_times.py` with
+  migration 0016 (`messages.answers`, `messages.went_at`, the table
+  `reply_times`), `gateway.answering`, late replies and misses counted in
+  `simulator.py`, `llm.PRICES` and `llm.RUPEES`, tokens kept in a
+  recording. No new step and no screen: the brief for a results page is
+  section 10 of `docs/learn/week-11-debrief.md`, the other session's once
+  the owner agrees it. Section 7 of the spec has what changed while
+  building. Telegram is spec 017.
+- **The twelve on 30 Dec 2026:** six met (landing 23 s, no double
+  confirmation in 2,000 agencies, enquiries 2,016 of 2,016, no word about
+  health in 300 agencies, 24 of 24 problems reach the owner, 4,330 tests),
+  two not met (fillable shifts filled 96.3% against 98%; emergencies
+  passed on by keywords 6 of 12), two not measured as promised (messages
+  understood: six sets, never added up; kappa 0.55 is against the key, not
+  the owner), two not measured yet (reply time starts on the live site
+  with migration 0016; cost has 2.90 readings a refilled visit and a
+  price, and no tokens until the caregivers' 42 replies are recorded,
+  check 520).
+- **Why the 305 fillable visits were missed (2,000 agencies):** 241 wholly
+  the simulator's late replies, 60 a caregiver whose usual time to answer
+  is longer than the search, 4 never asked. 270 late yeses came after a
+  search had ended with nobody. Reopening a search for such a yes would
+  move measure 2, and is a spec of its own: do not tune it inside 016.
+- **The recruiter's sets were recorded on 30 Dec 2026 (check 209).**
+  `openai/gpt-oss-120b` marks with kappa 0.89 against the key (keywords
+  0.55) and 21 wrong "found" on the hostile answers (keywords 64), so
+  `may_mark` says yes; `KINSHIFT_LLM_MARKER_MODEL` is still empty and is
+  the owner's line. `openai/gpt-oss-20b` read every fact right in 59 of 60
+  turns (keywords 34). The two recording files are not committed yet.
+- **Deliberate breaks, spec 016:** 99 made; of the first 97, 66 were
+  noticed and 31 not. 29 have a test in `tests/test_found_016.py`, seen
+  failing against its break; two nothing can notice (the answering
+  setting made the connection's: the driver resets it; the cache's exact
+  sixtieth second). None was a fault in the product. Four were "which
+  message of a batch", nine the exact edge of a target. The fault that
+  was found came from the 2,000 agencies, not a break: a late yes whose
+  offer was later `cancelled` was counted as "anything else".
+- **The 2,000 agencies take 18 to 20 minutes now** (612 s on 24 Dec), on
+  a laptop running other things; every measure of the 24 Dec run came out
+  the same to the number.
 - **"Held" means a chat the owner has taken over** (`gateway.held`, a
   message's status). Spec 014 never says a visit is held: a visit waits for
   the family and is kept for a caregiver. Keep the two words apart in code.

@@ -1,0 +1,15 @@
+{
+ "landing": {
+  "seconds": 23,
+  "date": "30 Dec 2026",
+  "caveats": [
+   "The seconds are the page's own clock, from the page opening to \"The shift is yours\": the cancel button, the offer, a typed \"haan\", the confirmation.",
+   "The site that was timed is the deploy of 27 Dec 2026, read by keywords. The reply came 3.7 seconds after the yes was sent."
+  ]
+ },
+ "counted": {
+  "backend": 3704,
+  "web": 626,
+  "date": "30 Dec 2026"
+ }
+}
