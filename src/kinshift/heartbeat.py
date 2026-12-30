@@ -21,7 +21,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from kinshift import events
+from kinshift import events, owners
 from kinshift.db import set_tenant
 
 # How often a running worker renews its mark.
@@ -93,6 +93,8 @@ async def resume(conn: AsyncConnection) -> Resumed:
     and then finds the first one's fresh mark and no silence.
     """
     await conn.execute(text("SELECT 1 FROM worker_heartbeat FOR UPDATE"))
+    # Owners' dead sessions and old links go at every start (spec 017).
+    await owners.tidy(conn)
     # Read after the lock, in a statement of its own: it sees what a worker
     # that held the lock a moment ago has just written.
     silence = (

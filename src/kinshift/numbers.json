@@ -346,10 +346,10 @@
    "name": "Automated tests",
    "target": "600+",
    "promised": "Counted in the build pipeline.",
-   "number": "4,330",
+   "number": "4,361",
    "verdict": "met",
    "verdict_words": "Met",
-   "verdict_because": "4,330 is at or above 600.",
+   "verdict_because": "4,361 is at or above 600.",
    "how": "The backend's tests as pytest collects them, and the web app's unit tests as its runner reports them. The build pipeline runs both on every push.",
    "command": "uv run python scripts/the_numbers.py --count",
    "caveats": [
@@ -359,7 +359,7 @@
    "parts": [
     {
      "label": "Backend",
-     "value": "3,704"
+     "value": "3,735"
     },
     {
      "label": "Web app, unit tests",

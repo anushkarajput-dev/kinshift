@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import text
@@ -27,8 +27,10 @@ from kinshift import (
     events,
     gateway,
     handlers,
+    mail,
     marks,
     owner,
+    owners,
     reply_times,
     results,
     rulebook,
@@ -55,6 +57,8 @@ from kinshift.llm import (
 from kinshift.worker import Worker
 
 COOKIE = "kinshift_sandbox"
+# An owner who signed in (spec 017). It wins over a sandbox's cookie.
+OWNER_COOKIE = "kinshift_owner"
 KEEP_FOR_GOOD = "public, max-age=31536000, immutable"
 # How many times a sandbox's "a caregiver reports a problem" may be pressed.
 # Each adds a visit and a case, like the three demo enquiries.
@@ -74,6 +78,14 @@ class OwnerMessage(BaseModel):
     text: str = Field(min_length=1, max_length=owner.MESSAGE_MAX)
     # Made up by the console, so a retried request is not sent twice.
     client_message_id: str = Field(min_length=8, max_length=64)
+
+
+class LinkWanted(BaseModel):
+    email: StrictStr = Field(max_length=400)
+
+
+class LinkUsed(BaseModel):
+    token: StrictStr = Field(min_length=1, max_length=200)
 
 
 class Assignment(BaseModel):
@@ -104,7 +116,7 @@ def create_app(
     db: Database | None = None, settings: Settings | None = None, reader: Reader | None = None,
     desk: DeskReader | None = None, writer: Writer | None = None,
     marker: marks.Marker | None = None, recruit: ApplicantReader | None = None,
-    care: CareReader | None = None,
+    care: CareReader | None = None, mailer: mail.Mailer | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     db = db or Database(settings.database_url)
@@ -167,7 +179,23 @@ def create_app(
     app = FastAPI(title="Kinshift", lifespan=lifespan)
     app.state.handlers = built
 
+    mailer = mailer or mail.from_settings(settings)
+    may_sign_in = owners.allowed(settings)
+
+    async def current_owner(request: Request) -> owners.Owner | None:
+        token = request.cookies.get(OWNER_COOKIE)
+        if not token:
+            return None
+        async with db.transaction() as conn:
+            return await owners.session(conn, token)
+
     async def current_tenant(request: Request) -> UUID:
+        # An owner's session first, then a sandbox's cookie (spec 017, 3.5).
+        # This is the one place a request finds its agency.
+        signed_in = await current_owner(request)
+        request.state.owner = signed_in
+        if signed_in is not None:
+            return signed_in.tenant_id
         token = request.cookies.get(COOKIE)
         if not token:
             raise HTTPException(401, "Start a sandbox first.")
@@ -238,8 +266,89 @@ def create_app(
                              for one in kept["measures"]]})
         return numbers["answer"]
 
+    # Sign-in for owners (spec 017). The answer to "send me a link" is one
+    # sentence for every address, and the mail goes after the answer.
+    asked_for: dict[str, deque[float]] = defaultdict(deque)
+
+    def over(key: str, most: int) -> bool:
+        now = time.monotonic()
+        recent = asked_for[key]
+        while recent and now - recent[0] > settings.signin_window_seconds:
+            recent.popleft()
+        if len(recent) >= most:
+            return True
+        recent.append(now)
+        if len(asked_for) > 10_000:
+            for old in [k for k, v in asked_for.items() if not v or now - v[-1]
+                        > settings.signin_window_seconds]:
+                del asked_for[old]
+        return False
+
+    async def send_link(to: str, token: str) -> None:
+        try:
+            await mailer.send(to, owners.SUBJECT, owners.mail_text(settings.site_url, token))
+        except Exception:  # noqa: BLE001
+            # Not tried again: the owner asks again. No address in the log.
+            pass
+
+    @app.post("/api/signin", status_code=202)
+    async def ask_for_a_link(wanted: LinkWanted, request: Request,
+                             later: BackgroundTasks) -> dict:
+        email = owners.normal(wanted.email)
+        if email is None:
+            raise HTTPException(422, "That is not an email address.")
+        answer = {"message": owners.SENT}
+        if (over("visitor " + visitor_address(request), settings.signin_per_visitor)
+                or over("address " + email, settings.signin_per_address)):
+            return answer
+        if email not in may_sign_in or not mailer.sends:
+            return answer
+        async with db.transaction() as conn:
+            token = await owners.ask(conn, email)
+        later.add_task(send_link, email, token)
+        return answer
+
+    @app.post("/api/signin/use")
+    async def use_a_link(used: LinkUsed, request: Request, response: Response) -> dict:
+        try:
+            async with db.transaction() as conn:
+                session = await owners.use(
+                    conn, used.token, most=settings.agencies_max,
+                    make=partial(sandbox.keep, settings=settings))
+        except owners.Full as full:
+            raise HTTPException(503, str(full)) from None
+        if session is None:
+            raise HTTPException(410, owners.DEAD)
+        response.set_cookie(
+            OWNER_COOKIE, session, max_age=owners.SESSION_DAYS * 24 * 60 * 60,
+            httponly=True, samesite="lax", secure=request.url.scheme == "https")
+        return {"signed_in": True}
+
+    @app.post("/api/signout")
+    async def sign_out(request: Request, response: Response) -> dict:
+        token = request.cookies.get(OWNER_COOKIE)
+        if token:
+            async with db.transaction() as conn:
+                await owners.sign_out(conn, token)
+        response.delete_cookie(OWNER_COOKIE)
+        return {"signed_in": False}
+
+    @app.delete("/api/owner")
+    async def forget_the_owner(request: Request, response: Response) -> dict:
+        signed_in = await current_owner(request)
+        if signed_in is None:
+            raise HTTPException(401, "Sign in first.")
+        async with db.transaction() as conn:
+            await owners.forget(conn, signed_in)
+        response.delete_cookie(OWNER_COOKIE)
+        return {"deleted": True}
+
     @app.post("/api/sandbox", status_code=201)
     async def start_sandbox(request: Request, response: Response) -> dict:
+        signed_in = await current_owner(request)
+        if signed_in is not None:
+            response.status_code = 200
+            return {"tenant_id": str(signed_in.tenant_id), "clock_scale": 1.0}
         token = request.cookies.get(COOKIE)
         if token:
             async with db.transaction() as conn:
@@ -268,7 +377,7 @@ def create_app(
         return {"tenant_id": str(tenant_id), "clock_scale": settings.sandbox_clock_scale}
 
     @app.get("/api/me")
-    async def me(tenant_id: Tenant) -> dict:
+    async def me(tenant_id: Tenant, request: Request) -> dict:
         async with db.transaction(tenant_id) as conn:
             row = (
                 await conn.execute(
@@ -279,8 +388,11 @@ def create_app(
                     {"t": tenant_id},
                 )
             ).one()
+        signed_in = request.state.owner
         return {"tenant_id": str(tenant_id), "agency": row.name, "clock_scale": row.clock_scale,
-                "now": row.now.isoformat(), **reading}
+                "now": row.now.isoformat(), **reading,
+                "signed_in": signed_in is not None,
+                **({"email": signed_in.email} if signed_in is not None else {})}
 
     @app.get("/api/reading")
     async def how_messages_are_read() -> dict:

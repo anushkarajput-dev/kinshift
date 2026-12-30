@@ -15,7 +15,7 @@ Made on 30 Dec 2026 by `uv run python scripts/the_numbers.py`. The product plan 
 | 9 | Time to reply | 95% within 15 s | none | Not measured yet |
 | 10 | Recruiter scores that match a human’s | κ ≥ 0.6 | κ 0.55 against the key | Not measured as promised |
 | 11 | Model cost per refilled shift | under ₹2 | none | Not measured yet |
-| 12 | Automated tests | 600+ | 4,330 | Met |
+| 12 | Automated tests | 600+ | 4,361 | Met |
 
 ## 1. Time for a stranger to see a shift filled
 
@@ -249,7 +249,7 @@ What it does not show:
 
 Target: 600+. Promised: Counted in the build pipeline.
 
-**Met.** 4,330 is at or above 600.
+**Met.** 4,361 is at or above 600.
 
 How: The backend's tests as pytest collects them, and the web app's unit tests as its runner reports them. The build pipeline runs both on every push.
 
@@ -257,7 +257,7 @@ Again: `uv run python scripts/the_numbers.py --count`
 
 | | |
 |---|---|
-| Backend | 3,704 |
+| Backend | 3,735 |
 | Web app, unit tests | 626 |
 
 What it does not show:

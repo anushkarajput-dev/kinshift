@@ -292,6 +292,16 @@ to the shift monitor: at a limit keywords read it, and it is not left for the
 owner. Set a spending limit at the provider
 before the key goes in; the caps here are kept in memory.
 
+## Sign-in for owners
+
+An owner signs in with a link sent by mail; there are no passwords (spec
+017). Who may sign in is a list you write: `KINSHIFT_OWNER_EMAILS`,
+addresses separated by commas. With no mail settings nothing is sent. On a
+laptop, `KINSHIFT_MAIL_PRINT=1` prints the mail where the app runs instead.
+A real mail needs `KINSHIFT_MAIL_ENDPOINT`, `KINSHIFT_MAIL_KEY` and
+`KINSHIFT_MAIL_FROM` (Azure Communication Services Email) and
+`KINSHIFT_SITE_URL`, the address the link should open.
+
 The settings this project is run with, on Groq (chosen 23 Dec 2026 from its
 models and limits pages; spec 006, section 7, has the reasons):
 

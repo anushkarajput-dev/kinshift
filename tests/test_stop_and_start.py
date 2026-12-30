@@ -429,9 +429,10 @@ async def _rows(db: Database, tenant_id: UUID) -> dict[str, list[str]]:
             "AND c.column_name = 'tenant_id') AS fenced "
             "FROM information_schema.tables t WHERE t.table_schema = 'public' "
             "AND t.table_type = 'BASE TABLE' "
-            # reply_times has no agency in it at all (spec 016): nothing to read.
+            # reply_times has no agency in it at all (spec 016), and an owner's
+            # three tables are not an agency's rows (spec 017): nothing to read.
             "AND t.table_name NOT IN ('alembic_version', 'worker_heartbeat', "
-            "'reply_times') "
+            "'reply_times', 'owners', 'signin_links', 'owner_sessions') "
             "ORDER BY 1"))).all()
         for table, fenced in tables:
             where = "r.tenant_id = :t" if fenced else "r.id = :t"

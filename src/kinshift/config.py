@@ -78,5 +78,24 @@ class Settings(BaseSettings):
     # Health fails if the in-process worker has not looked for work for this long.
     worker_stale_seconds: float = 60.0
 
+    # Sign-in for owners (spec 017). Who may sign in: addresses separated by
+    # commas, written here by the project's owner. Nothing on the site adds one.
+    owner_emails: str = ""
+    # Where the site is, for the link in the mail.
+    site_url: str = "http://localhost:8765"
+    # Azure Communication Services Email. With no key no mail is sent and
+    # sign-in does nothing.
+    mail_endpoint: str = ""
+    mail_key: str = ""
+    mail_from: str = ""
+    # On the laptop only: print the mail instead. Refused unless site_url is local.
+    mail_print: bool = False
+    # The most agencies that are kept for owners.
+    agencies_max: int = 20
+    # Limits on asking for a link, kept in memory like the other limits.
+    signin_per_address: int = 3
+    signin_per_visitor: int = 10
+    signin_window_seconds: float = 60 * 60
+
     # The most model calls one sandbox may make.
     sandbox_model_call_cap: int = 60

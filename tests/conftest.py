@@ -19,7 +19,7 @@ from uuid import UUID
 
 import pytest
 
-from kinshift import llm, tenants
+from kinshift import llm, mail, tenants
 from kinshift.db import Database
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +31,24 @@ START = datetime(2026, 1, 5, 12, 0, tzinfo=UTC)
 # test that wants a model passes its own values to `Settings(...)`.
 for _name in ("API_KEY", "MODEL", "WRITER_MODEL", "MARKER_MODEL", "CARE_MODEL", "BASE_URL"):
     os.environ[f"KINSHIFT_LLM_{_name}"] = ""
+
+
+# The same for mail (spec 017): no key, no list of owners, no printer.
+for _name in ("MAIL_KEY", "MAIL_ENDPOINT", "MAIL_FROM", "MAIL_PRINT", "OWNER_EMAILS", "SITE_URL"):
+    os.environ.pop(f"KINSHIFT_{_name}", None)
+    os.environ[f"KINSHIFT_{_name}"] = {"MAIL_PRINT": "false",
+                                       "SITE_URL": "http://localhost:8765"}.get(_name, "")
+
+
+class NoMailProvider:
+    """What stands where the mail provider is called: it fails and remembers."""
+
+    reached: list[str] = []
+
+    @staticmethod
+    async def post(request) -> None:
+        NoMailProvider.reached.append(str(request.url))
+        raise AssertionError("A test reached for real mail. Give the app a mailer that keeps.")
 
 
 class NoProvider:
@@ -58,9 +76,13 @@ def no_test_can_reach_a_provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     and tries again is still seen here, when the test ends."""
     NoProvider.reached.clear()
     monkeypatch.setattr(llm, "client_for", lambda *args, **kwargs: NoProvider())
+    NoMailProvider.reached.clear()
+    monkeypatch.setattr(mail, "post", NoMailProvider.post)
     yield
     reached, NoProvider.reached = list(NoProvider.reached), []
     assert not reached, f"This test reached for a real model {len(reached)} time(s)."
+    mailed, NoMailProvider.reached = list(NoMailProvider.reached), []
+    assert not mailed, f"This test reached for real mail {len(mailed)} time(s)."
 
 
 def _free_port() -> int:

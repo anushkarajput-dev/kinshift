@@ -5,6 +5,7 @@ import type { Shift, TimelineEvent } from "./api";
 
 const TITLES: Record<string, string> = {
   "sandbox.created": "Sandbox started",
+  "agency.created": "Agency started",
   "sandbox.resumed": "The clock waited while nothing was running",
   "rules.changed": "The owner changed the rules",
   "roster.person_added": "Caregiver added from the roster sheet",

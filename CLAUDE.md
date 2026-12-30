@@ -545,6 +545,22 @@ plan) is a private page: https://claude.ai/artifact/FrxDbq1xtUUkzhpukft2Su
 - **A script is never named after one of Python's own modules.**
   `scripts/numbers.py` hid `numbers` from everything it imported and the
   database driver would not load.
+- **A secret that signs somebody in is kept only as its hash, and is in no
+  job.** A link's token and a session's token are SHA-256 hashes in their
+  tables (`owners.py`, spec 017). A job's payload is a row, so the sign-in
+  mail is sent by a task of the request that holds the token in memory.
+- **An email address is in one table** (`owners`): never in an event, a
+  job, a log line or anything a model is shown.
+- **"Send me a link" answers the same for every address,** and its limits
+  are counted before the list of owners is read. A link is used by a
+  `POST`, never by being opened.
+- **A request finds its agency in one function** (`current_tenant`): an
+  owner's session first, then a sandbox's cookie.
+- **A system table is left out, by name, of the week 9 test that reads
+  every table by agency** (`_rows` in `tests/test_stop_and_start.py`). It
+  failed for `reply_times` and again, hours later, for the owners' three.
+- **A test that a cookie is set reads what the cookie says.** HttpOnly,
+  SameSite, Secure and its age could each be taken away unnoticed.
 - **Demo and test data is invented.** No real names with phone numbers, no data
   from any employer, and no real customer conversations.
 
@@ -861,6 +877,26 @@ design mistake repeats, add the rule that prevents it to `DESIGN.md`.
 - **The 2,000 agencies take 18 to 20 minutes now** (612 s on 24 Dec), on
   a laptop running other things; every measure of the 24 Dec run came out
   the same to the number.
+- **Week 11, second part, built 30 Dec 2026, not committed, not deployed
+  (spec 017, approved that day; asked for ahead of Telegram, which is now
+  spec 018):** sign-in for owners by an emailed link. `owners.py`,
+  `mail.py`, migration 0017 (`owners`, `signin_links`, `owner_sessions`),
+  four endpoints (`/api/signin`, `/api/signin/use`, `/api/signout`,
+  `DELETE /api/owner`), `sandbox.keep` (a kept agency on real time),
+  the step `agency.created`. No page: the brief is section 9 of
+  `docs/learn/week-11-second-half-debrief.md`. Section 7 of the spec has
+  what changed while building.
+- **No mail has ever been sent.** The owner makes the Azure mail resource
+  and adds the `KINSHIFT_MAIL_*`, `KINSHIFT_OWNER_EMAILS` and
+  `KINSHIFT_SITE_URL` lines themselves (debrief, section 8). Check 552 is
+  after a deploy the owner asks for. On the laptop `KINSHIFT_MAIL_PRINT=1`
+  prints the link.
+- **A kept agency has the sandbox's three caps for life** (60 model calls,
+  300 typed messages, 200 owner actions) and no new visits after its
+  seeded week. Both are known and not fixed.
+- **Deliberate breaks, spec 017:** 81 made, 71 noticed, 10 not; each has a
+  test in `tests/test_found_017.py`, seen failing against its break. None
+  was a fault in the product.
 - **"Held" means a chat the owner has taken over** (`gateway.held`, a
   message's status). Spec 014 never says a visit is held: a visit waits for
   the family and is kept for a caregiver. Keep the two words apart in code.
